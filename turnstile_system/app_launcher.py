@@ -253,24 +253,32 @@ def _run_install_gui(logger: logging.Logger):
     from tkinter import ttk, scrolledtext
 
     root = tk.Tk()
-    root.title("Turniket Tizimi — O'rnatish jarayoni")
-    root.geometry("600x430")
+    root.title("Turniket Tizimi — O'rnatish (Publisher: Aziz B)")
+    root.geometry("600x450")
     root.resizable(False, False)
 
     # Ekranga markazlashtirish
     root.update_idletasks()
     x = (root.winfo_screenwidth() - 600) // 2
-    y = (root.winfo_screenheight() - 430) // 2
-    root.geometry(f"600x430+{x}+{y}")
+    y = (root.winfo_screenheight() - 450) // 2
+    root.geometry(f"600x450+{x}+{y}")
 
     header = tk.Label(
         root,
         text="Turniket Tizimi o'rnatilmoqda...",
         font=("Segoe UI", 13, "bold"),
         fg="#0f172a",
-        pady=10,
+        pady=6,
     )
-    header.pack(fill="x", padx=16)
+    header.pack(fill="x", padx=16, pady=(6, 0))
+
+    pub_lbl = tk.Label(
+        root,
+        text="Publisher: Aziz B  |  Versiya: 1.0",
+        font=("Segoe UI", 9, "bold"),
+        fg="#2563eb",
+    )
+    pub_lbl.pack(fill="x", padx=16, pady=(0, 6))
 
     status_var = tk.StringVar(value="Tayyorlanmoqda...")
     status_lbl = tk.Label(root, textvariable=status_var, font=("Segoe UI", 10), fg="#334155", anchor="w")

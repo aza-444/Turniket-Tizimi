@@ -22,6 +22,7 @@ try { Start-Transcript -Path $LogFile -Force | Out-Null } catch {}
 
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host "  TURNIKET TIZIMI - TO'LIQ AVTOMATIK O'RNATISH" -ForegroundColor Cyan
+Write-Host "  Publisher: Aziz B" -ForegroundColor White
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host "Jarayon logi: $LogFile`n" -ForegroundColor DarkGray
 

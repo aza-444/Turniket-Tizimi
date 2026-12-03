@@ -102,6 +102,8 @@ def build_pyinstaller_exe():
     if SEED_DB.exists():
         add_data.append(("seed_db.sqlite3", "."))
 
+    version_file = BASE_DIR / "version_info.txt"
+
     cmd = [
         sys.executable,
         "-m",
@@ -117,6 +119,8 @@ def build_pyinstaller_exe():
         "--collect-all",
         "whitenoise",
     ]
+    if version_file.exists():
+        cmd.extend(["--version-file", str(version_file)])
 
     for hi in hidden_imports:
         cmd.extend(["--hidden-import", hi])
@@ -158,7 +162,7 @@ InstallPrompt=
 DisplayLicense=
 FinishMessage=
 TargetName={setup_out}
-FriendlyName=Turniket Tizimi O'rnatuvchi
+FriendlyName=Turniket Tizimi — Aziz B
 AppLaunched=TurniketTizimi.exe --install
 PostInstallCmd=<None>
 AdminQuietInstCmd=TurniketTizimi.exe --install --silent
