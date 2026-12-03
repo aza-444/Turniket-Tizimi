@@ -88,6 +88,9 @@ def build_pyinstaller_exe():
         "django.templatetags.i18n",
         "django.db.backends.sqlite3",
         "concurrent.futures",
+        "tkinter",
+        "tkinter.ttk",
+        "tkinter.scrolledtext",
     ]
 
     add_data = [

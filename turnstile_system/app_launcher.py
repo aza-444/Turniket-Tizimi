@@ -4,13 +4,14 @@ Turniket Tizimi — Mustaqil Windows (.exe) ishga tushiruvchi va fon xizmati.
 Rejimlar:
   TurniketTizimi.exe                -> Serverni ishga tushiradi va brauzerda ochadi (yoki allaqachon ishlayotgan bo'lsa brauzerni ochadi)
   TurniketTizimi.exe --background   -> Yashirin fon xizmati sifatida ishga tushiradi (Windows yuklanganda)
-  TurniketTizimi.exe --install      -> C:\TurniketTizimi ga o'rnatadi, Windows yonganda avto-start (SYSTEM) qo'shadi va ishga tushiradi
+  TurniketTizimi.exe --install      -> Jonli jarayon oynasi bilan C:\TurniketTizimi ga o'rnatadi va avto-startni yoqadi
   TurniketTizimi.exe --uninstall    -> Avto-start xizmatini o'chiradi
 """
 
 import ctypes
 import logging
 import os
+import queue
 import shutil
 import socket
 import subprocess
@@ -20,6 +21,7 @@ import time
 import webbrowser
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import Callable, Optional
 
 PORT = int(os.environ.get("TURNSTILE_PORT", "8008"))
 INSTALL_DIR = Path(os.environ.get("TURNSTILE_INSTALL_DIR", r"C:\TurniketTizimi"))
@@ -84,7 +86,6 @@ def ensure_database(logger: logging.Logger):
     from django.core.management import call_command
     call_command("migrate", interactive=False, verbosity=0)
 
-    # Agar baza bo'sh bo'lsa boshlang'ich admin, ish jadvali va turniketlarni yaratish
     from django.contrib.auth.models import User
     from core.models import UserProfile, WorkSchedule, TurnstileDevice
 
@@ -139,26 +140,9 @@ def create_desktop_shortcut():
         )
 
 
-def install_service(logger: logging.Logger, silent: bool = False):
-    """Tizimni C:\\TurniketTizimi ga o'rnatib, Windows yonganda avto-start xizmatini sozlaydi."""
-    if not is_admin() and IS_FROZEN:
-        # Administrator huquqi bilan qayta ishga tushirish va tugashini kutish (IExpress temp papkasini o'chirib yubormasligi uchun)
-        args_list = " ".join(sys.argv[1:])
-        subprocess.run(
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                f'Start-Process -FilePath "{sys.executable}" -ArgumentList "{args_list}" -Verb RunAs -Wait',
-            ],
-            capture_output=True,
-        )
-        return
-
-    INSTALL_DIR.mkdir(parents=True, exist_ok=True)
-    target_exe = INSTALL_DIR / "TurniketTizimi.exe"
-
-    # Oldin ishlayotgan eski jarayonni to'xtatish (o'z PID imizdan tashqari)
+def _perform_install_steps(logger: logging.Logger, report: Callable[[int, str], None]):
+    """O'rnatishning barcha bosqichlarini aniq tushuntirish bilan bajaradi."""
+    report(10, "[1/6] Eski jarayonlar va 8008-port tekshirilmoqda...")
     my_pid = os.getpid()
     stop_ps = f"""
 Stop-ScheduledTask -TaskName "{TASK_NAME}" -ErrorAction SilentlyContinue
@@ -168,28 +152,43 @@ Get-NetTCPConnection -LocalPort {PORT} -State Listen -ErrorAction SilentlyContin
 }}
 """
     subprocess.run(["powershell", "-NoProfile", "-Command", stop_ps], capture_output=True)
+    report(20, "  -> Eski jarayonlar tozalandi.")
 
-    if IS_FROZEN:
-        current_exe = Path(sys.executable).resolve()
-        if current_exe != target_exe.resolve():
-            time.sleep(0.8)
-            shutil.copy2(current_exe, target_exe)
+    report(30, f"[2/6] Dastur fayllari {INSTALL_DIR} papkasiga joylanmoqda...")
+    try:
+        INSTALL_DIR.mkdir(parents=True, exist_ok=True)
+        target_exe = INSTALL_DIR / "TurniketTizimi.exe"
+        if IS_FROZEN:
+            current_exe = Path(sys.executable).resolve()
+            if current_exe != target_exe.resolve():
+                time.sleep(0.8)
+                shutil.copy2(current_exe, target_exe)
+        report(42, f"  -> Dastur fayli ko'chirildi: {target_exe}")
+    except Exception as e:
+        raise RuntimeError(f"Dastur faylini {INSTALL_DIR} ga ko'chirib bo'lmadi: {e}") from e
 
-    # DB ni ko'chirish (agar C:\TurniketTizimi\db.sqlite3 hali yo'q bo'lsa!)
+    report(50, "[3/6] Ma'lumotlar bazasi (SQLite) tekshirilmoqda...")
     target_db = INSTALL_DIR / "db.sqlite3"
     local_db = APP_DATA_DIR / "db.sqlite3"
     seed_db = BUNDLE_DIR / "seed_db.sqlite3"
     if not target_db.exists():
-        if local_db.exists():
+        if local_db.exists() and local_db.resolve() != target_db.resolve():
             shutil.copy2(local_db, target_db)
+            report(58, "  -> Mavjud ma'lumotlar bazasi ko'chirildi.")
         elif seed_db.exists():
             shutil.copy2(seed_db, target_db)
+            report(58, "  -> Boshlang'ich baza (xodimlar va loglar) yaratildi.")
+        else:
+            report(58, "  -> Yangi bo'sh baza ilk ishga tushishda yaratiladi.")
+    else:
+        report(58, "  -> Mavjud baza topildi va saqlab qolindi (ma'lumotlar o'chirilmadi).")
 
+    report(65, f"[4/6] Windows avto-start xizmati ({TASK_NAME}) o'rnatilmoqda...")
     exe_to_run = str(target_exe) if IS_FROZEN else sys.executable
     arg_to_run = "--background" if IS_FROZEN else f'"{Path(__file__).resolve()}" --background'
 
-    # Windows Task Scheduler: kompyuter yonganda (login bo'lishidan oldin) avto-start + xatoda qayta ishga tushirish
     ps_script = f"""
+$ErrorActionPreference = "Stop"
 $Action = New-ScheduledTaskAction -Execute "{exe_to_run}" -Argument '{arg_to_run}' -WorkingDirectory "{INSTALL_DIR}"
 $Trigger = New-ScheduledTaskTrigger -AtStartup
 $Principal = New-ScheduledTaskPrincipal -UserId "NT AUTHORITY\\SYSTEM" -LogonType ServiceAccount -RunLevel Highest
@@ -204,47 +203,226 @@ Start-ScheduledTask -TaskName "{TASK_NAME}"
         text=True,
     )
     if res.returncode != 0:
-        logger.error("ScheduledTask yaratishda xatolik: %s", res.stderr)
-    else:
-        logger.info("Windows avto-start xizmati muvaffaqiyatli o'rnatildi: %s", TASK_NAME)
+        err_detail = (res.stderr or res.stdout or "Noma'lum xato").strip()
+        logger.error("ScheduledTask xatosi: %s", err_detail)
+        raise RuntimeError(f"Windows avto-start vazifasini yaratib bo'lmadi: {err_detail}")
+    report(78, "  -> Kompyuter yonganda avtomatik ishlash xizmati ulandi (AtStartup + RestartOnFailure).")
 
-    # Windows Firewall port 8008 ruxsati
-    subprocess.run(
+    report(82, f"[5/6] Firewall {PORT}-porti ochilmoqda va Ish stoliga yorliq qo'yilmoqda...")
+    fw = subprocess.run(
         [
             "netsh", "advfirewall", "firewall", "add", "rule",
             f"name=TurniketTizimi {PORT}", "dir=in", "action=allow",
             "protocol=TCP", f"localport={PORT}",
         ],
         capture_output=True,
+        text=True,
     )
+    if fw.returncode != 0:
+        report(86, "  -> Ogohlantirish: Firewall qoidasini qo'shib bo'lmadi (mahalliy kirish ishlayveradi).")
+    else:
+        report(86, f"  -> Firewall {PORT}-porti ochildi.")
 
-    create_desktop_shortcut()
+    try:
+        create_desktop_shortcut()
+        report(90, "  -> Ish stoliga 'Turniket Tizimi' yorlig'i yaratildi.")
+    except Exception as e:
+        report(90, f"  -> Ogohlantirish: Ish stoli yorlig'i yaratilmadi ({e}).")
 
-    # Server tayyor bo'lishini kutib, brauzerni ochish
-    for _ in range(15):
+    report(93, "[6/6] Server ishga tushishi kutilmoqda...")
+    server_up = False
+    for _ in range(30):
         if is_port_open(PORT):
+            server_up = True
             break
         time.sleep(0.5)
 
-    if not silent:
-        webbrowser.open(f"http://127.0.0.1:{PORT}/")
+    if not server_up:
+        log_hint = INSTALL_DIR / "logs" / "turniket_tizimi.log"
+        raise RuntimeError(
+            f"Server {PORT}-portda ishga tushmadi (15 soniya kutilganidan keyin ham javob bermadi).\n"
+            f"Sababini bilish uchun log faylni tekshiring:\n{log_hint}"
+        )
+
+    report(100, f"[TAYYOR] Hammasi muvaffaqiyatli yakunlandi! Manzil: http://127.0.0.1:{PORT}/")
+
+
+def _run_install_gui(logger: logging.Logger):
+    """Foydalanuvchiga har bir bosqich va xatoni jonli ko'rsatuvchi Tkinter oynasi."""
+    import tkinter as tk
+    from tkinter import ttk, scrolledtext
+
+    root = tk.Tk()
+    root.title("Turniket Tizimi — O'rnatish jarayoni")
+    root.geometry("600x430")
+    root.resizable(False, False)
+
+    # Ekranga markazlashtirish
+    root.update_idletasks()
+    x = (root.winfo_screenwidth() - 600) // 2
+    y = (root.winfo_screenheight() - 430) // 2
+    root.geometry(f"600x430+{x}+{y}")
+
+    header = tk.Label(
+        root,
+        text="Turniket Tizimi o'rnatilmoqda...",
+        font=("Segoe UI", 13, "bold"),
+        fg="#0f172a",
+        pady=10,
+    )
+    header.pack(fill="x", padx=16)
+
+    status_var = tk.StringVar(value="Tayyorlanmoqda...")
+    status_lbl = tk.Label(root, textvariable=status_var, font=("Segoe UI", 10), fg="#334155", anchor="w")
+    status_lbl.pack(fill="x", padx=16)
+
+    pbar = ttk.Progressbar(root, orient="horizontal", length=568, mode="determinate", maximum=100)
+    pbar.pack(padx=16, pady=8)
+
+    log_box = scrolledtext.ScrolledText(
+        root, height=14, font=("Consolas", 9), state="disabled", bg="#f8fafc", fg="#0f172a"
+    )
+    log_box.pack(fill="both", expand=True, padx=16, pady=(4, 10))
+
+    btn_frame = tk.Frame(root)
+    btn_frame.pack(fill="x", padx=16, pady=(0, 12))
+
+    open_btn = tk.Button(
+        btn_frame,
+        text="Brauzerda ochish",
+        font=("Segoe UI", 10, "bold"),
+        bg="#2563eb",
+        fg="#ffffff",
+        state="disabled",
+        command=lambda: webbrowser.open(f"http://127.0.0.1:{PORT}/"),
+    )
+    open_btn.pack(side="left")
+
+    close_btn = tk.Button(
+        btn_frame,
+        text="Yopish",
+        font=("Segoe UI", 10),
+        state="disabled",
+        command=root.destroy,
+    )
+    close_btn.pack(side="right")
+
+    msg_queue: "queue.Queue[tuple]" = queue.Queue()
+
+    def append_log(text: str):
+        log_box.configure(state="normal")
+        log_box.insert("end", text + "\n")
+        log_box.see("end")
+        log_box.configure(state="disabled")
+
+    def worker():
+        def report(pct: int, msg: str):
+            logger.info(msg)
+            msg_queue.put(("progress", pct, msg))
+
         try:
-            ctypes.windll.user32.MessageBoxW(
-                0,
-                f"Turniket Tizimi muvaffaqiyatli o'rnatildi!\n\n"
-                f"Manzil: http://127.0.0.1:{PORT}/\n"
-                f"Joylashuv: {INSTALL_DIR}\n"
-                f"Kompyuter yonganda avtomatik ishga tushadi.",
-                "Turniket Tizimi",
-                0x40,
-            )
-        except Exception:
+            _perform_install_steps(logger, report)
+            msg_queue.put(("done", True, f"O'rnatish muvaffaqiyatli yakunlandi!"))
+        except Exception as exc:
+            logger.exception("O'rnatishda xatolik: %s", exc)
+            msg_queue.put(("done", False, str(exc)))
+
+    def poll():
+        try:
+            while True:
+                item = msg_queue.get_nowait()
+                kind = item[0]
+                if kind == "progress":
+                    _, pct, text = item
+                    pbar["value"] = pct
+                    if text.startswith("["):
+                        status_var.set(text)
+                    append_log(text)
+                elif kind == "done":
+                    _, ok, summary = item
+                    close_btn.configure(state="normal")
+                    if ok:
+                        header.configure(text="O'rnatish muvaffaqiyatli yakunlandi!", fg="#059669")
+                        status_var.set(f"Manzil: http://127.0.0.1:{PORT}/")
+                        open_btn.configure(state="normal")
+                        webbrowser.open(f"http://127.0.0.1:{PORT}/")
+                    else:
+                        header.configure(text="O'rnatishda xatolik yuz berdi!", fg="#dc2626")
+                        status_var.set("Xatolik tafsilotini pastdagi oynadan o'qing:")
+                        append_log("\n[XATOLIK] " + summary)
+                    return
+        except queue.Empty:
             pass
+        root.after(120, poll)
+
+    threading.Thread(target=worker, daemon=True).start()
+    root.after(120, poll)
+    root.mainloop()
+
+
+def install_service(logger: logging.Logger, silent: bool = False):
+    """Tizimni C:\\TurniketTizimi ga o'rnatib, Windows yonganda avto-start xizmatini sozlaydi."""
+    if not is_admin() and IS_FROZEN:
+        args_list = " ".join(sys.argv[1:])
+        res = subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                f'Start-Process -FilePath "{sys.executable}" -ArgumentList "{args_list}" -Verb RunAs -Wait',
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode != 0 and not silent:
+            try:
+                ctypes.windll.user32.MessageBoxW(
+                    0,
+                    "Administrator ruxsati berilmadi (UAC rad etildi).\n"
+                    "O'rnatishni davom ettirish uchun Administrator ruxsatini tasdiqlang.",
+                    "Turniket Tizimi — Ruxsat kerak",
+                    0x10,
+                )
+            except Exception:
+                pass
+        return
+
+    if not silent:
+        try:
+            _run_install_gui(logger)
+            return
+        except Exception as gui_err:
+            logger.warning("GUI o'rnatish oynasini ochib bo'lmadi (%s), konsolsiz davom etiladi.", gui_err)
+
+    try:
+        _perform_install_steps(logger, lambda pct, msg: logger.info("[%s%%] %s", pct, msg))
+        if not silent:
+            webbrowser.open(f"http://127.0.0.1:{PORT}/")
+    except Exception as e:
+        logger.exception("O'rnatish xatosi: %s", e)
+        if not silent:
+            try:
+                ctypes.windll.user32.MessageBoxW(
+                    0,
+                    f"O'rnatish jarayonida xatolik yuz berdi:\n\n{e}",
+                    "Turniket Tizimi — Xatolik",
+                    0x10,
+                )
+            except Exception:
+                pass
 
 
 def uninstall_service(logger: logging.Logger):
     if not is_admin() and IS_FROZEN:
-        ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, "--uninstall", None, 1)
+        subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                f'Start-Process -FilePath "{sys.executable}" -ArgumentList "--uninstall" -Verb RunAs -Wait',
+            ],
+            capture_output=True,
+        )
         return
 
     ps_script = f"""
@@ -270,27 +448,37 @@ def run_server(background: bool = False):
 
     try:
         ensure_database(logger)
+        from django.core.wsgi import get_wsgi_application
+        from waitress import serve
+
+        application = get_wsgi_application()
+
+        if not background:
+            def _open_browser():
+                for _ in range(25):
+                    if is_port_open(PORT):
+                        webbrowser.open(f"http://127.0.0.1:{PORT}/")
+                        return
+                    time.sleep(0.4)
+
+            threading.Thread(target=_open_browser, daemon=True).start()
+
+        logger.info("Turniket Tizimi Waitress WSGI serveri http://0.0.0.0:%s da ishga tushdi.", PORT)
+        serve(application, host="0.0.0.0", port=PORT, threads=8, connection_limit=200)
     except Exception as e:
-        logger.exception("Ma'lumotlar bazasini tayyorlashda xatolik: %s", e)
+        logger.exception("Serverni ishga tushirishda xatolik: %s", e)
+        if not background:
+            try:
+                ctypes.windll.user32.MessageBoxW(
+                    0,
+                    f"Turniket Tizimi ishga tushishda xatolik berdi:\n\n{e}\n\n"
+                    f"Batafsil log: {APP_DATA_DIR / 'logs' / 'turniket_tizimi.log'}",
+                    "Turniket Tizimi — Xatolik",
+                    0x10,
+                )
+            except Exception:
+                pass
         raise
-
-    from django.core.wsgi import get_wsgi_application
-    from waitress import serve
-
-    application = get_wsgi_application()
-
-    if not background:
-        def _open_browser():
-            for _ in range(20):
-                if is_port_open(PORT):
-                    webbrowser.open(f"http://127.0.0.1:{PORT}/")
-                    return
-                time.sleep(0.4)
-
-        threading.Thread(target=_open_browser, daemon=True).start()
-
-    logger.info("Turniket Tizimi Waitress WSGI serveri http://0.0.0.0:%s da ishga tushdi.", PORT)
-    serve(application, host="0.0.0.0", port=PORT, threads=8, connection_limit=200)
 
 
 def main():
