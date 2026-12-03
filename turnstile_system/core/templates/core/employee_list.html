@@ -1,0 +1,239 @@
+{% extends 'core/base.html' %}
+
+{% block title %}Xodimlar - Turniket tizimi{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+  <!-- Sarlavha va Harakat tugmasi -->
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+      <h2 class="h3 fw-bold mb-1 text-dark">
+        <i class="fa-solid fa-users text-primary me-2"></i>Xodimlar
+      </h2>
+      <p class="text-muted small mb-0">Tizimda ro'yxatdan o'tgan barcha xodimlar va ularning kartalari</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <div class="badge bg-success bg-opacity-10 text-success border border-success-subtle px-3 py-2 d-inline-flex align-items-center" id="autoSyncBadge" title="Orqa fonda turniketlardan avtomatik olish faol">
+        <span class="spinner-grow spinner-grow-sm text-success me-2" style="width: 0.65rem; height: 0.65rem;"></span>
+        <span>Avto-olish: <strong>Faol (60s)</strong></span>
+      </div>
+      <button type="button" class="btn btn-outline-primary shadow-sm" id="btnSyncTurnstiles" onclick="syncWithTurnstiles()">
+        <i class="fa-solid fa-arrows-rotate me-1" id="syncIcon"></i> Hozir sinxronlash
+      </button>
+      <a href="{% url 'employee_create' %}" class="btn btn-success shadow-sm">
+        <i class="fa-solid fa-plus me-1"></i> Yangi xodim
+      </a>
+    </div>
+  </div>
+
+  <!-- Qidiruv va Filtrlash paneli -->
+  <div class="card border-0 shadow-sm mb-4">
+    <div class="card-body p-3 p-md-4">
+      <form method="get" action="{% url 'employee_list' %}" class="row g-3 align-items-end">
+        <!-- Qidiruv maydoni -->
+        <div class="col-12 col-md-4">
+          <label for="searchQuery" class="form-label small fw-semibold text-secondary mb-1">
+            <i class="fa-solid fa-magnifying-glass me-1"></i>Qidiruv
+          </label>
+          <div class="input-group">
+            <span class="input-group-text bg-white border-end-0 text-muted">
+              <i class="fa-solid fa-search"></i>
+            </span>
+            <input type="text" name="q" id="searchQuery" value="{{ query }}" class="form-control border-start-0 ps-0" placeholder="Qidirish... (ID, F.I.O, Tabel, Karta, Tel)">
+          </div>
+        </div>
+
+        <!-- Bo'lim bo'yicha filter -->
+        <div class="col-12 col-sm-6 col-md-3">
+          <label for="departmentSelect" class="form-label small fw-semibold text-secondary mb-1">
+            <i class="fa-solid fa-building me-1"></i>Bo'lim
+          </label>
+          <select name="department" id="departmentSelect" class="form-select">
+            <option value="">Barcha bo'limlar</option>
+            {% for dept in departments %}
+              <option value="{{ dept.id }}" {% if selected_department == dept.id|stringformat:"s" %}selected{% endif %}>
+                {{ dept.name }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <!-- Holat bo'yicha filter -->
+        <div class="col-12 col-sm-6 col-md-3">
+          <label for="statusSelect" class="form-label small fw-semibold text-secondary mb-1">
+            <i class="fa-solid fa-toggle-on me-1"></i>Holat
+          </label>
+          <select name="status" id="statusSelect" class="form-select">
+            <option value="" {% if not selected_status %}selected{% endif %}>Hammasi</option>
+            <option value="active" {% if selected_status == "active" %}selected{% endif %}>Faol</option>
+            <option value="inactive" {% if selected_status == "inactive" %}selected{% endif %}>Nofaol</option>
+          </select>
+        </div>
+
+        <!-- Tugmalar -->
+        <div class="col-12 col-md-2 d-flex gap-2">
+          <button type="submit" class="btn btn-primary w-100">
+            <i class="fa-solid fa-filter me-1"></i> Qidirish
+          </button>
+          {% if query or selected_department or selected_status %}
+            <a href="{% url 'employee_list' %}" class="btn btn-outline-secondary" title="Tozalash">
+              <i class="fa-solid fa-rotate-left"></i>
+            </a>
+          {% endif %}
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Xodimlar jadvali -->
+  <div class="card border-0 shadow-sm">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3 py-3" style="width: 50px;">#</th>
+            <th class="py-3" style="width: 90px;">{{ t.tab_number }}</th>
+            <th class="py-3">{{ t.full_name }}</th>
+            <th class="py-3">{{ t.department }}</th>
+            <th class="py-3">{{ t.schedule }}</th>
+            <th class="py-3">{{ t.lunch_time }}</th>
+            <th class="py-3">{{ t.card_uid }}</th>
+            <th class="py-3 text-center" style="width: 100px;">{{ t.status }}</th>
+            <th class="pe-3 py-3 text-center" style="width: 140px;">{{ t.actions }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for emp in employees %}
+            <tr>
+              <td class="ps-3 text-muted fw-semibold">{{ forloop.counter }}</td>
+              <td>
+                <span class="badge bg-light text-dark border font-monospace px-2 py-1">
+                  {{ emp.tab_number }}
+                </span>
+              </td>
+              <td>
+                <div class="d-flex align-items-center">
+                  <div class="avatar-initial rounded-circle bg-primary-subtle text-primary fw-bold me-2 d-flex align-items-center justify-content-center" style="width: 36px; height: 36px; min-width: 36px;">
+                    {{ emp.full_name|slice:":1"|upper }}
+                  </div>
+                  <div>
+                    <a href="{% url 'employee_detail' pk=emp.id %}" class="fw-semibold text-decoration-none text-dark d-block">
+                      {{ emp.full_name }}
+                    </a>
+                    {% if emp.position %}
+                      <small class="text-muted d-block">{{ emp.position }}</small>
+                    {% endif %}
+                  </div>
+                </div>
+              </td>
+              <td>
+                <span class="badge bg-secondary-subtle text-secondary border">
+                  {{ emp.department_name }}
+                </span>
+              </td>
+              <td>
+                <span class="badge bg-light text-primary border small font-monospace">
+                  <i class="fa-solid fa-clock me-1"></i> {{ emp.effective_work_start|time:"H:i" }} - {{ emp.effective_work_end|time:"H:i" }}
+                </span>
+              </td>
+              <td>
+                <span class="badge bg-light text-warning-emphasis border small font-monospace">
+                  <i class="fa-solid fa-utensils me-1"></i> {{ emp.effective_lunch_start|time:"H:i" }} - {{ emp.effective_lunch_end|time:"H:i" }}
+                </span>
+              </td>
+              <td>
+                <code class="text-primary bg-light px-2 py-1 rounded border">{{ emp.card_uid }}</code>
+              </td>
+              <td class="text-center">
+                {% if emp.is_active %}
+                  <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1 small">
+                    <i class="fa-solid fa-circle fa-2xs me-1"></i>{{ t.active }}
+                  </span>
+                {% else %}
+                  <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1 small">
+                    <i class="fa-solid fa-circle fa-2xs me-1"></i>{{ t.inactive }}
+                  </span>
+                {% endif %}
+              </td>
+              <td class="pe-3 text-center">
+                <div class="btn-group btn-group-sm" role="group">
+                  <a href="{% url 'employee_detail' pk=emp.id %}" class="btn btn-outline-primary" title="Ko'rish">
+                    <i class="fa-solid fa-eye"></i>
+                  </a>
+                  <a href="{% url 'employee_edit' pk=emp.id %}" class="btn btn-outline-warning" title="Tahrirlash">
+                    <i class="fa-solid fa-pen"></i>
+                  </a>
+                  <form action="{% url 'employee_delete' pk=emp.id %}" method="post" class="d-inline" onsubmit="return confirm('Haqiqatan ham {{ emp.full_name }} xodimini tizimdan o\'chirmoqchimisiz?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-outline-danger border-start-0 rounded-start-0" title="O'chirish">
+                      <i class="fa-solid fa-trash"></i>
+                    </button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="8" class="text-center py-5 text-muted">
+                <div class="py-4">
+                  <i class="fa-solid fa-users-slash fa-3x mb-3 text-secondary opacity-50"></i>
+                  <h5 class="fw-normal mb-1">Xodimlar topilmadi</h5>
+                  <p class="small text-muted mb-3">Qidiruv parametrlarini o'zgartirib ko'ring yoki yangi xodim qo'shing</p>
+                  <a href="{% url 'employee_create' %}" class="btn btn-sm btn-success">
+                    <i class="fa-solid fa-plus me-1"></i> Yangi xodim qo'shish
+                  </a>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Jadval osti ma'lumoti: Jami soni -->
+    <div class="card-footer bg-white border-top py-3 d-flex justify-content-between align-items-center">
+      <span class="text-muted small">
+        <i class="fa-solid fa-list-check me-1"></i> Jami: <strong>{{ employees|length }}</strong> ta xodim
+      </span>
+      {% if query or selected_department or selected_status %}
+        <span class="badge bg-info-subtle text-info border border-info-subtle small">
+          Filtr qo'llanilgan
+        </span>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function syncWithTurnstiles() {
+  const btn = document.getElementById('btnSyncTurnstiles');
+  const icon = document.getElementById('syncIcon');
+  btn.disabled = true;
+  icon.classList.add('fa-spin');
+
+  fetch("{% url 'api_sync_turnstiles' %}")
+    .then(r => r.json())
+    .then(res => {
+      btn.disabled = false;
+      icon.classList.remove('fa-spin');
+      if (res.success) {
+        const d = res.data;
+        let details = d.terminals_status.map(t => `${t.name} (${t.ip}): ${t.connected ? '✅ ULANGAN' : '❌ ' + t.message}`).join('\n');
+        alert(`Sinxronizatsiya natijasi:\n\n${details}\n\nTopilgan xodimlar: ${d.total_found}\nYangi qo'shildi: ${d.imported_count}\nYangilandi: ${d.updated_count}`);
+        if (d.imported_count > 0 || d.updated_count > 0) {
+          location.reload();
+        }
+      } else {
+        alert("Xatolik yuz berdi!");
+      }
+    })
+    .catch(err => {
+      btn.disabled = false;
+      icon.classList.remove('fa-spin');
+      alert("Server bilan aloqa xatosi: " + err);
+    });
+}
+</script>
+{% endblock %}

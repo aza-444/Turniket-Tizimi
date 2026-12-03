@@ -1,0 +1,165 @@
+{% extends "core/base.html" %}
+
+{% block title %}{{ title }} — {{ t.app_title }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-0">
+
+    <div class="d-flex align-items-center justify-content-between mb-4">
+        <div>
+            <h2 class="h3 fw-bold text-dark mb-1">
+                <i class="fa-solid fa-business-time text-primary me-2"></i> {{ title }}
+            </h2>
+            <p class="text-muted mb-0">{{ t.work_schedules_subtitle }}</p>
+        </div>
+        <a href="{% url 'work_schedule_list' %}" class="btn btn-outline-secondary">
+            <i class="fa-solid fa-arrow-left me-1"></i> {{ t.cancel }}
+        </a>
+    </div>
+
+    <div class="row">
+        <div class="col-12 col-lg-8 col-xl-7">
+            <div class="card border-0 shadow-sm rounded-3">
+                <div class="card-body p-4">
+                    <form method="post" novalidate>
+                        {% csrf_token %}
+
+                        {% if form.non_field_errors %}
+                            <div class="alert alert-danger mb-4">
+                                {% for error in form.non_field_errors %}
+                                    <div><i class="fa-solid fa-circle-exclamation me-1"></i> {{ error }}</div>
+                                {% endfor %}
+                            </div>
+                        {% endif %}
+
+                        <!-- Jadval nomi -->
+                        <div class="mb-3">
+                            <label class="form-label fw-bold text-dark">{{ t.schedule_name }} <span class="text-danger">*</span></label>
+                            {{ form.name }}
+                            {% if form.name.errors %}
+                                <div class="text-danger small mt-1">{{ form.name.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+
+                        <!-- Ish vaqti boshlanishi va tugashi -->
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold text-dark">
+                                    <i class="fa-solid fa-sun text-warning me-1"></i> {{ t.work_start }} <span class="text-danger">*</span>
+                                </label>
+                                {{ form.work_start }}
+                                {% if form.work_start.errors %}
+                                    <div class="text-danger small mt-1">{{ form.work_start.errors.0 }}</div>
+                                {% endif %}
+                                <small class="text-muted">Masalan: 09:00</small>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold text-dark">
+                                    <i class="fa-solid fa-moon text-secondary me-1"></i> {{ t.work_end }} <span class="text-danger">*</span>
+                                </label>
+                                {{ form.work_end }}
+                                {% if form.work_end.errors %}
+                                    <div class="text-danger small mt-1">{{ form.work_end.errors.0 }}</div>
+                                {% endif %}
+                                <small class="text-muted">Masalan: 18:00</small>
+                            </div>
+                        </div>
+
+                        <!-- Tushlik vaqti boshlanishi va tugashi -->
+                        <div class="p-3 bg-light rounded-3 border mb-3">
+                            <h6 class="fw-bold text-dark mb-2">
+                                <i class="fa-solid fa-utensils text-warning me-1"></i> {{ t.lunch_time }} sozlamalari
+                            </h6>
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold text-secondary">{{ t.lunch_start }} <span class="text-danger">*</span></label>
+                                    {{ form.lunch_start }}
+                                    {% if form.lunch_start.errors %}
+                                        <div class="text-danger small mt-1">{{ form.lunch_start.errors.0 }}</div>
+                                    {% endif %}
+                                    <small class="text-muted">Odatda: 13:00</small>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold text-secondary">{{ t.lunch_end }} <span class="text-danger">*</span></label>
+                                    {{ form.lunch_end }}
+                                    {% if form.lunch_end.errors %}
+                                        <div class="text-danger small mt-1">{{ form.lunch_end.errors.0 }}</div>
+                                    {% endif %}
+                                    <small class="text-muted">Odatda: 14:00</small>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Tolerans / Ruxsat etilgan chegaralar -->
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold text-dark">
+                                    <i class="fa-solid fa-hourglass-start text-danger me-1"></i> {{ t.late_tolerance }}
+                                </label>
+                                {{ form.late_tolerance_minutes }}
+                                {% if form.late_tolerance_minutes.errors %}
+                                    <div class="text-danger small mt-1">{{ form.late_tolerance_minutes.errors.0 }}</div>
+                                {% endif %}
+                                <small class="text-muted">Ushbu vaqtgacha kechikish hisoblanmaydi (masalan 15 daqiqa)</small>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold text-dark">
+                                    <i class="fa-solid fa-person-walking-arrow-right text-info me-1"></i> {{ t.early_tolerance }}
+                                </label>
+                                {{ form.early_leave_tolerance_minutes }}
+                                {% if form.early_leave_tolerance_minutes.errors %}
+                                    <div class="text-danger small mt-1">{{ form.early_leave_tolerance_minutes.errors.0 }}</div>
+                                {% endif %}
+                                <small class="text-muted">Ish tugashidan avval ruxsat etilgan daqiqa</small>
+                            </div>
+                        </div>
+
+                        <!-- Izoh -->
+                        <div class="mb-3">
+                            <label class="form-label fw-bold text-dark">{{ t.schedule_description }}</label>
+                            {{ form.description }}
+                            {% if form.description.errors %}
+                                <div class="text-danger small mt-1">{{ form.description.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+
+                        <!-- Standart jadval bayrog'i -->
+                        <div class="form-check form-switch mb-4">
+                            {{ form.is_default }}
+                            <label class="form-check-label fw-semibold text-dark" for="{{ form.is_default.id_for_label }}">
+                                {{ t.is_default_schedule }} (Yangi xodimlar uchun avtomatik belgilanadi)
+                            </label>
+                        </div>
+
+                        <div class="d-flex gap-2">
+                            <button type="submit" class="btn btn-primary px-4 shadow-sm">
+                                <i class="fa-solid fa-floppy-disk me-1"></i> {{ t.save }}
+                            </button>
+                            <a href="{% url 'work_schedule_list' %}" class="btn btn-light border px-3">
+                                {{ t.cancel }}
+                            </a>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Yordamchi axborot kartasi -->
+        <div class="col-12 col-lg-4 col-xl-5 mt-4 mt-lg-0">
+            <div class="card border-0 shadow-sm rounded-3 bg-light">
+                <div class="card-body p-4">
+                    <h5 class="fw-bold text-dark mb-3">
+                        <i class="fa-solid fa-circle-info text-primary me-2"></i> Ish vaqti hisoblash qoidalari
+                    </h5>
+                    <ul class="text-muted small ps-3 mb-3" style="line-height: 1.7;">
+                        <li><strong>Kechikish:</strong> Agar xodim <code>Ish boshlanishi + Kechikish chegarasi</code> dan keyin kelsa, u kechikkan deb qayd etiladi.</li>
+                        <li><strong>Tushlik vaqti:</strong> Xodim tushlik oralig'ida chiqqanda, bu vaqt binodan tashqarida hisoblanadi va kunlik hisobotda alohida ko'rsatiladi.</li>
+                        <li><strong>Sof ish soatlari:</strong> Jami ishlangan vaqtdan tushlik tanaffusi avtomatik ayirilib hisoblanadi.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div>
+{% endblock %}

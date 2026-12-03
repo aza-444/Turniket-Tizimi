@@ -1,0 +1,573 @@
+"""
+Hikvision turniketlari (DS-K1T671M, DS-K1T331 va boshqa modellar) bilan
+to'g'ridan-to'g'ri integratsiya servisi.
+ISAPI protokoli orqali xodimlarni olish, loglarni (ACS events) yuklash,
+eshikni masofadan ochish va qurilmalarni boshqarish.
+"""
+
+import logging
+import threading
+import time
+from datetime import datetime, timedelta
+import xml.etree.ElementTree as ET
+from typing import Dict, List, Tuple, Optional
+
+import requests
+from requests.auth import HTTPDigestAuth
+from django.utils import timezone
+
+from .models import Employee, Department, AccessLog, TurnstileDevice, WorkSchedule
+
+logger = logging.getLogger(__name__)
+
+
+# ╔═══════════════════════════════════════════════════════════╗
+# ║             ULANISH VA QURILMA MA'LUMOTLARI              ║
+# ╚═══════════════════════════════════════════════════════════╝
+
+def test_terminal_connection(ip: str, user: str, pasw: str, port: int = 80, timeout: int = 4) -> Tuple[bool, str, dict]:
+    """
+    Turniket bilan aloqani tekshirish va model/seriya ma'lumotlarini olish.
+    """
+    url = f"http://{ip}:{port}/ISAPI/System/deviceInfo"
+    auth = HTTPDigestAuth(user, pasw)
+    info = {"model": "", "serialNumber": "", "deviceName": "", "macAddress": ""}
+
+    try:
+        res = requests.get(url, auth=auth, timeout=timeout)
+        if res.status_code == 200:
+            try:
+                root = ET.fromstring(res.text)
+                # XML teglaridan xmlns ni olib tashlash
+                for elem in root.iter():
+                    tag = elem.tag.split("}")[-1] if "}" in elem.tag else elem.tag
+                    if tag in info and elem.text:
+                        info[tag] = elem.text.strip()
+            except Exception as e:
+                logger.debug(f"XML parse xatosi: {e}")
+            return True, "Aloqa mavjud (200 OK)", info
+        return False, f"Xato javob kodi: {res.status_code}", info
+    except requests.exceptions.ConnectTimeout:
+        return False, f"Ulanish vaqti tugadi (Timeout: {ip} tarmoqda ko'rinmayapti)", info
+    except Exception as e:
+        return False, f"Tarmoq xatosi: {str(e)}", info
+
+
+# ╔═══════════════════════════════════════════════════════════╗
+# ║             XODIMLARNI TURNIKETDAN YUKLASH                ║
+# ╚═══════════════════════════════════════════════════════════╝
+
+def fetch_users_from_terminal(ip: str, user: str, pasw: str, port: int = 80, timeout: int = 5) -> List[dict]:
+    """ISAPI UserInfo/Search orqali turniketdagi barcha xodimlarni yuklash."""
+    url = f"http://{ip}:{port}/ISAPI/AccessControl/UserInfo/Search?format=json"
+    auth = HTTPDigestAuth(user, pasw)
+    all_users = []
+    position = 0
+    max_results = 30
+
+    while True:
+        payload = {
+            "UserInfoSearchCond": {
+                "searchID": "1",
+                "searchResultPosition": position,
+                "maxResults": max_results,
+            }
+        }
+        try:
+            res = requests.post(url, auth=auth, json=payload, timeout=timeout)
+            if not res or res.status_code != 200:
+                break
+            data = res.json()
+            users_list = data.get("UserInfoSearch", {}).get("UserInfo", [])
+            if not users_list:
+                break
+            all_users.extend(users_list)
+            if len(users_list) < max_results:
+                break
+            position += max_results
+        except Exception as e:
+            logger.error(f"Xodimlarni yuklashda xatolik ({ip}): {e}")
+            break
+
+    return all_users
+
+
+def sync_employees_from_turnstiles(device_id: Optional[int] = None) -> Dict:
+    """
+    Barcha faol (yoki bitta tanlangan) turniketlardan xodimlarni olib,
+    Django bazasiga saqlash.
+    """
+    results = {
+        "terminals_status": [],
+        "imported_count": 0,
+        "updated_count": 0,
+        "total_found": 0,
+        "errors": [],
+    }
+
+    general_dept, _ = Department.objects.get_or_create(name="Umumiy bo'lim")
+    default_schedule = WorkSchedule.objects.filter(is_default=True).first()
+
+    devices = TurnstileDevice.objects.filter(is_active=True)
+    if device_id:
+        devices = devices.filter(id=device_id)
+
+    seen_cards = set()
+
+    for dev in devices:
+        is_ok, msg, dev_info = test_terminal_connection(dev.ip_address, dev.username, dev.password, dev.port)
+        dev.last_status = "ONLINE (200 OK)" if is_ok else "OFFLINE"
+        if is_ok:
+            if dev_info.get("model"):
+                dev.model_name = dev_info["model"]
+            if dev_info.get("serialNumber"):
+                dev.serial_number = dev_info["serialNumber"]
+            dev.last_sync_time = timezone.now()
+        dev.save(update_fields=["last_status", "model_name", "serial_number", "last_sync_time"])
+
+        results["terminals_status"].append({
+            "name": dev.name,
+            "ip": dev.ip_address,
+            "connected": is_ok,
+            "message": msg,
+        })
+
+        if not is_ok:
+            results["errors"].append(f"{dev.name} ({dev.ip_address}): {msg}")
+            continue
+
+        users = fetch_users_from_terminal(dev.ip_address, dev.username, dev.password, dev.port)
+        results["total_found"] += len(users)
+
+        for u in users:
+            emp_no = str(u.get("employeeNo", "")).strip()
+            name = str(u.get("name", "")).strip() or f"Xodim #{emp_no}"
+
+            card_no = ""
+            if "Valid" in u and "cardNo" in u["Valid"]:
+                card_no = str(u["Valid"]["cardNo"]).strip()
+            if not card_no:
+                card_no = f"CARD_{emp_no}"
+
+            if not emp_no or card_no in seen_cards:
+                continue
+            seen_cards.add(card_no)
+
+            emp, created = Employee.objects.get_or_create(
+                tab_number=emp_no,
+                defaults={
+                    "full_name": name,
+                    "card_uid": card_no,
+                    "department": general_dept,
+                    "schedule": default_schedule,
+                    "is_active": True,
+                },
+            )
+            if created:
+                results["imported_count"] += 1
+            else:
+                if emp.full_name != name or emp.card_uid != card_no:
+                    emp.full_name = name
+                    emp.card_uid = card_no
+                    emp.save()
+                    results["updated_count"] += 1
+
+    return results
+
+
+# ╔═══════════════════════════════════════════════════════════╗
+# ║             LOGLARNI TURNIKETDAN YUKLASH                  ║
+# ╚═══════════════════════════════════════════════════════════╝
+
+def fetch_logs_from_turnstile(
+    device: TurnstileDevice,
+    days_back: Optional[int] = None,
+    max_records: int = 5000,
+) -> Dict:
+    """
+    Turniket xotirasidagi o'tish loglarini (AcsEvent) yuklab,
+    AccessLog jadvaliga tezkor saqlash.
+    days_back ko'rsatilmasa, avtomatik ravishda so'nggi yuklangan log vaqtidan
+    boshlab (inkremental) yuklaydi. Bu yuklashni 1 soniyadan kam vaqtda yakunlaydi.
+    """
+    url = f"http://{device.ip_address}:{device.port}/ISAPI/AccessControl/AcsEvent?format=json"
+
+    now_local = timezone.localtime(timezone.now())
+    if days_back is not None:
+        start_dt = now_local - timedelta(days=days_back)
+    else:
+        # Inkremental rejim: shu qurilmadagi oxirgi yozuvdan 5 daqiqa oldingi vaqtdan boshlash
+        latest_log = AccessLog.objects.filter(device=device).order_by("-timestamp").first()
+        if latest_log and latest_log.timestamp:
+            start_dt = timezone.localtime(latest_log.timestamp) - timedelta(minutes=5)
+        else:
+            # Agar umuman log bo'lmasa, so'nggi 2 kun boshidan
+            start_dt = (now_local - timedelta(days=2)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+    end_dt = (now_local + timedelta(days=1)).replace(hour=23, minute=59, second=59, microsecond=0)
+    start_str = start_dt.isoformat(timespec="seconds")
+    end_str = end_dt.isoformat(timespec="seconds")
+
+    result = {
+        "device": device.name,
+        "ip": device.ip_address,
+        "found": 0,
+        "saved": 0,
+        "skipped": 0,
+        "error": None,
+    }
+
+    position = 0
+    batch_size = 30  # Hikvision apparatlari bitta so'rovda ko'pi bilan 30 ta qaytaradi
+    general_dept, _ = Department.objects.get_or_create(name="Umumiy bo'lim")
+    default_schedule = WorkSchedule.objects.filter(is_default=True).first()
+
+    # Tezkor dublikatsiz tekshirish uchun xodimlar va mavjud loglar keshlanadi
+    emp_map = {str(emp.tab_number).strip(): emp for emp in Employee.objects.all()}
+    existing_keys = set(
+        (emp_id, int(ts.timestamp()), act)
+        for emp_id, ts, act in AccessLog.objects.filter(
+            timestamp__gte=start_dt - timedelta(minutes=10),
+        ).values_list("employee_id", "timestamp", "action")
+    )
+
+    session = requests.Session()
+    session.auth = HTTPDigestAuth(device.username, device.password)
+    use_reverse_order = True
+
+    try:
+        while position < max_records:
+            cond = {
+                "searchID": "1",
+                "searchResultPosition": position,
+                "maxResults": batch_size,
+                "major": 5,
+                "minor": 0,
+                "startTime": start_str,
+                "endTime": end_str,
+            }
+            if use_reverse_order:
+                cond["timeReverseOrder"] = True
+
+            payload = {"AcsEventCond": cond}
+
+            try:
+                res = session.post(url, json=payload, timeout=4)
+                # Ba'zi eski proshivkalar timeReverseOrder ni qabul qilmasa, oddiy tartibda qayta so'raymiz
+                if res.status_code != 200 and use_reverse_order and position == 0:
+                    use_reverse_order = False
+                    cond.pop("timeReverseOrder", None)
+                    res = session.post(url, json={"AcsEventCond": cond}, timeout=4)
+
+                if res.status_code != 200:
+                    result["error"] = f"Turniket xato qaytardi ({res.status_code})"
+                    break
+
+                data = res.json()
+                acs_data = data.get("AcsEvent", {})
+                info_list = acs_data.get("InfoList", [])
+
+                if not info_list:
+                    break
+
+                result["found"] += len(info_list)
+                new_logs_to_create = []
+
+                for item in info_list:
+                    emp_no_raw = item.get("employeeNoString")
+                    event_time_str = item.get("time")
+                    item_name = str(item.get("name", "")).strip()
+
+                    if not emp_no_raw or not event_time_str:
+                        continue
+
+                    emp_no = str(emp_no_raw).strip()
+
+                    try:
+                        event_dt = datetime.fromisoformat(event_time_str.replace("Z", "+00:00"))
+                        if timezone.is_naive(event_dt):
+                            event_dt = timezone.make_aware(event_dt)
+                    except Exception:
+                        continue
+
+                    # Xodimni topish yoki avto-yaratish
+                    emp = emp_map.get(emp_no)
+                    if not emp:
+                        card_uid = f"CARD_{emp_no}"
+                        emp_display_name = item_name or f"Xodim #{emp_no}"
+                        emp, _ = Employee.objects.get_or_create(
+                            tab_number=emp_no,
+                            defaults={
+                                "full_name": emp_display_name,
+                                "card_uid": card_uid,
+                                "department": general_dept,
+                                "schedule": default_schedule,
+                                "is_active": True,
+                            },
+                        )
+                        emp_map[emp_no] = emp
+
+                    # Harakat yo'nalishini aniqlash
+                    if device.direction == "KIRISH":
+                        action = "KIRISH"
+                    elif device.direction == "CHIQISH":
+                        action = "CHIQISH"
+                    else:
+                        action = "KIRISH"
+
+                    key = (emp.id, int(event_dt.timestamp()), action)
+                    if key not in existing_keys:
+                        existing_keys.add(key)
+                        new_logs_to_create.append(
+                            AccessLog(
+                                employee=emp,
+                                device=device,
+                                action=action,
+                                timestamp=event_dt,
+                                is_manual=False,
+                                note=f"{device.name} ({device.ip_address})",
+                            )
+                        )
+                        result["saved"] += 1
+                    else:
+                        result["skipped"] += 1
+
+                if new_logs_to_create:
+                    AccessLog.objects.bulk_create(new_logs_to_create)
+
+                status_str = acs_data.get("responseStatusStrg", "")
+                if status_str != "MORE" and len(info_list) < batch_size:
+                    break
+                position += len(info_list)
+
+            except Exception as e:
+                result["error"] = str(e)
+                break
+    finally:
+        session.close()
+
+    return result
+
+
+def sync_all_turnstile_logs(days_back: Optional[int] = None, max_per_device: int = 5000) -> Dict:
+    """Barcha faol turniketlardan loglarni tezkor va xatosiz yuklash."""
+    devices = TurnstileDevice.objects.filter(is_active=True)
+    total_saved = 0
+    total_found = 0
+    details = []
+
+    for dev in devices:
+        try:
+            res = fetch_logs_from_turnstile(dev, days_back=days_back, max_records=max_per_device)
+            total_saved += res.get("saved", 0)
+            total_found += res.get("found", 0)
+            details.append(res)
+            if not res.get("error"):
+                dev.last_status = "ONLINE (200 OK)"
+                dev.last_sync_time = timezone.now()
+                dev.save(update_fields=["last_status", "last_sync_time"])
+            else:
+                dev.last_status = "OFFLINE"
+                dev.save(update_fields=["last_status"])
+        except Exception as e:
+            details.append({
+                "device": dev.name,
+                "ip": dev.ip_address,
+                "found": 0,
+                "saved": 0,
+                "skipped": 0,
+                "error": str(e),
+            })
+
+    return {
+        "success": True,
+        "total_saved": total_saved,
+        "total_found": total_found,
+        "details": details,
+    }
+
+
+# ╔═══════════════════════════════════════════════════════════╗
+# ║             MASOFAVIY BOSHQARUV (ESHIKNI OCHISH)          ║
+# ╚═══════════════════════════════════════════════════════════╝
+
+def remote_door_control(device: TurnstileDevice, cmd: str = "open") -> Tuple[bool, str]:
+    """
+    Turniket eshigini masofadan boshqarish.
+    cmd variantlari: 'open' (ochish), 'close' (yopish), 'alwaysOpen' (doimiy ochiq), 'alwaysClose' (bloklash).
+    """
+    url = f"http://{device.ip_address}:{device.port}/ISAPI/AccessControl/RemoteControl/door/{device.door_number}"
+    auth = HTTPDigestAuth(device.username, device.password)
+    xml_data = f"<RemoteControlDoor><cmd>{cmd}</cmd></RemoteControlDoor>"
+
+    cmd_labels = {
+        "open": "Eshik ochildi",
+        "close": "Eshik yopildi",
+        "alwaysOpen": "Turniket erkin o'tish rejimiga o'tkazildi (Doimiy ochiq)",
+        "alwaysClose": "Turniket to'liq bloklandi (Yopiq)",
+    }
+
+    try:
+        res = requests.put(
+            url,
+            auth=auth,
+            data=xml_data,
+            headers={"Content-Type": "application/xml"},
+            timeout=5,
+        )
+        if res.status_code == 200:
+            return True, cmd_labels.get(cmd, "Buyruq muvaffaqiyatli bajarildi")
+        return False, f"Qurilma xatosi ({res.status_code}): {res.text[:100]}"
+    except Exception as e:
+        return False, f"Ulanish xatosi: {str(e)}"
+
+
+def sync_device_time(device: TurnstileDevice) -> Tuple[bool, str]:
+    """Turniket apparat soatini server vaqti bilan to'g'irlash (ISAPI System/time)."""
+    url = f"http://{device.ip_address}:{device.port}/ISAPI/System/time"
+    auth = HTTPDigestAuth(device.username, device.password)
+
+    now = timezone.localtime(timezone.now())
+    now_str = now.isoformat(timespec="seconds")
+    xml_data = f"""<?xml version="1.0" encoding="UTF-8"?>
+<Time version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<timeMode>manual</timeMode>
+<localTime>{now_str}</localTime>
+<timeZone>CST-5:00:00</timeZone>
+</Time>"""
+
+    try:
+        res = requests.put(
+            url,
+            auth=auth,
+            data=xml_data,
+            headers={"Content-Type": "application/xml"},
+            timeout=5,
+        )
+        if res.status_code == 200:
+            return True, f"Turniket vaqti yangilandi: {now.strftime('%d.%m.%Y %H:%M:%S')}"
+        return False, f"Vaqtni o'rnatib bo'lmadi ({res.status_code})"
+    except Exception as e:
+        return False, f"Ulanish xatosi: {str(e)}"
+
+
+# ╔═══════════════════════════════════════════════════════════╗
+# ║         ORQA FONDA AVTOMATIK SINXRONIZATSIYA              ║
+# ╚═══════════════════════════════════════════════════════════╝
+
+_auto_sync_thread = None
+_auto_sync_running = False
+_sync_lock = threading.Lock()
+_last_sync_info = {
+    "is_running": False,
+    "last_run": None,
+    "last_result": None,
+    "total_auto_imported": 0,
+    "total_logs_imported": 0,
+    "interval_seconds": 60,
+}
+
+
+def get_auto_sync_status() -> dict:
+    """Avtomatik sinxronizatsiya holatini qaytaradi."""
+    return {
+        "is_running": _last_sync_info["is_running"],
+        "last_run": (
+            timezone.localtime(_last_sync_info["last_run"]).strftime("%d.%m.%Y %H:%M:%S")
+            if _last_sync_info["last_run"]
+            else "Hali bajarilmadi"
+        ),
+        "total_auto_imported": _last_sync_info["total_auto_imported"],
+        "total_logs_imported": _last_sync_info["total_logs_imported"],
+        "interval_seconds": _last_sync_info["interval_seconds"],
+        "last_result": _last_sync_info["last_result"],
+    }
+
+
+def start_background_auto_sync(interval_seconds: int = 60):
+    """
+    Orqa fonda xodimlarni va loglarni barcha turniketlardan
+    har interval_seconds soniyada AVTOMATIK olib turuvchi va tarmoq uzilganda
+    tiklangach o'zi davom etuvchi mustaqil daemon thread.
+    """
+    global _auto_sync_thread, _auto_sync_running
+    with _sync_lock:
+        if _auto_sync_running:
+            return
+        _auto_sync_running = True
+        _last_sync_info["is_running"] = True
+        _last_sync_info["interval_seconds"] = interval_seconds
+
+    def _auto_sync_worker():
+        from django.db import close_old_connections
+
+        logger.info(
+            f"[AVTO-SINXRONIZATSIYA] Turniket xizmati ishga tushdi (Har {interval_seconds} sek)."
+        )
+        cycle = 0
+        offline_ips = set()
+
+        while _auto_sync_running:
+            cycle += 1
+            any_offline = False
+            try:
+                close_old_connections()
+
+                # Tarmoq uzilib qayta ulangan qurilmalarni aniqlash
+                emp_res = None
+                run_emp_sync = (cycle == 1 or cycle % 10 == 0 or bool(offline_ips))
+
+                if run_emp_sync:
+                    emp_res = sync_employees_from_turnstiles()
+                    imported = emp_res.get("imported_count", 0)
+                    if imported > 0:
+                        _last_sync_info["total_auto_imported"] += imported
+                        logger.info(f"[AVTO-SINXRONIZATSIYA] {imported} ta yangi xodim qo'shildi!")
+
+                # Yangi o'tish loglarini tezkor inkremental yuklash
+                log_res = sync_all_turnstile_logs(days_back=None)
+                logs_saved = log_res.get("total_saved", 0)
+                if logs_saved > 0:
+                    _last_sync_info["total_logs_imported"] += logs_saved
+                    logger.info(f"[AVTO-SINXRONIZATSIYA] Turniketlardan {logs_saved} ta yangi log yuklandi!")
+
+                current_offline = set()
+                for d in log_res.get("details", []):
+                    ip = d.get("ip")
+                    if d.get("error"):
+                        any_offline = True
+                        if ip:
+                            current_offline.add(ip)
+                            if ip not in offline_ips:
+                                logger.warning(f"[TARMOQ] {d.get('device')} ({ip}) tarmoqdan uzildi: {d.get('error')}")
+                    elif ip and ip in offline_ips:
+                        logger.info(f"[TARMOQ TIKLANDI] {d.get('device')} ({ip}) qayta ulandi! Loglar sinxronlanmoqda.")
+                offline_ips = current_offline
+
+                _last_sync_info["last_run"] = timezone.now()
+                _last_sync_info["last_result"] = {
+                    "employees": emp_res,
+                    "logs": log_res,
+                }
+            except Exception as e:
+                any_offline = True
+                logger.error(f"[AVTO-SINXRONIZATSIYA] Xatolik (qayta uriniladi): {e}")
+            finally:
+                try:
+                    close_old_connections()
+                except Exception:
+                    pass
+
+            # Agar tarmoq uzilgan bo'lsa, tezroq (15 sek) qayta tekshiramiz
+            wait_sec = min(15, interval_seconds) if any_offline else interval_seconds
+            for _ in range(max(1, wait_sec // 2)):
+                if not _auto_sync_running:
+                    break
+                time.sleep(2)
+
+    _auto_sync_thread = threading.Thread(
+        target=_auto_sync_worker,
+        daemon=True,
+        name="TurnstileAutoSyncThread",
+    )
+    _auto_sync_thread.start()

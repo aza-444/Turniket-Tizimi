@@ -1,0 +1,118 @@
+{% extends "core/base.html" %}
+
+{% block title %}{{ t.work_schedules_title }} — {{ t.app_title }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-0">
+
+    <!-- Sahifa sarlavhasi va amallar -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
+        <div>
+            <h2 class="h3 fw-bold text-dark mb-1">
+                <i class="fa-solid fa-business-time text-primary me-2"></i> {{ t.work_schedules_title }}
+            </h2>
+            <p class="text-muted mb-0">{{ t.work_schedules_subtitle }}</p>
+        </div>
+        <div>
+            {% if request.user.is_superuser or request.user.profile.is_hr %}
+            <a href="{% url 'work_schedule_create' %}" class="btn btn-primary shadow-sm">
+                <i class="fa-solid fa-plus me-1"></i> {{ t.add_schedule }}
+            </a>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Ish jadvallari kardlari -->
+    <div class="row g-4">
+        {% for sch in schedules %}
+        <div class="col-12 col-md-6 col-xl-4">
+            <div class="card border-0 shadow-sm rounded-3 h-100 overflow-hidden {% if sch.is_default %}border-top border-4 border-primary{% endif %}">
+                <div class="card-header bg-white py-3 px-4 border-bottom d-flex justify-content-between align-items-center">
+                    <div>
+                        <h5 class="fw-bold mb-1 text-dark">{{ sch.name }}</h5>
+                        {% if sch.is_default %}
+                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1 small">
+                                <i class="fa-solid fa-star me-1"></i> {{ t.is_default_schedule }}
+                            </span>
+                        {% endif %}
+                    </div>
+                    <div class="rounded-circle bg-primary bg-opacity-10 p-2 text-primary">
+                        <i class="fa-solid fa-clock fa-lg"></i>
+                    </div>
+                </div>
+
+                <div class="card-body px-4 py-3">
+                    {% if sch.description %}
+                        <p class="text-muted small mb-3">{{ sch.description }}</p>
+                    {% endif %}
+
+                    <div class="list-group list-group-flush mb-3">
+                        <!-- Ish vaqti -->
+                        <div class="list-group-item px-0 py-2 d-flex justify-content-between align-items-center border-bottom border-light">
+                            <span class="text-muted small"><i class="fa-solid fa-briefcase text-secondary me-2"></i>{{ t.work_hours }}:</span>
+                            <span class="fw-bold text-dark font-monospace">{{ sch.work_start|time:"H:i" }} — {{ sch.work_end|time:"H:i" }}</span>
+                        </div>
+
+                        <!-- Tushlik vaqti -->
+                        <div class="list-group-item px-0 py-2 d-flex justify-content-between align-items-center border-bottom border-light">
+                            <span class="text-muted small"><i class="fa-solid fa-utensils text-warning me-2"></i>{{ t.lunch_time }}:</span>
+                            <span class="fw-bold text-warning-emphasis font-monospace">{{ sch.lunch_start|time:"H:i" }} — {{ sch.lunch_end|time:"H:i" }}</span>
+                        </div>
+
+                        <!-- Kechikish chegarasi -->
+                        <div class="list-group-item px-0 py-2 d-flex justify-content-between align-items-center border-bottom border-light">
+                            <span class="text-muted small"><i class="fa-solid fa-hourglass-start text-danger me-2"></i>{{ t.late_tolerance }}:</span>
+                            <span class="badge bg-light text-dark border">{{ sch.late_tolerance_minutes }} {{ t.minutes }}</span>
+                        </div>
+
+                        <!-- Erta ketish chegarasi -->
+                        <div class="list-group-item px-0 py-2 d-flex justify-content-between align-items-center border-bottom border-light">
+                            <span class="text-muted small"><i class="fa-solid fa-person-walking-arrow-right text-info me-2"></i>{{ t.early_tolerance }}:</span>
+                            <span class="badge bg-light text-dark border">{{ sch.early_leave_tolerance_minutes }} {{ t.minutes }}</span>
+                        </div>
+
+                        <!-- Sof ish soati -->
+                        <div class="list-group-item px-0 py-2 d-flex justify-content-between align-items-center border-bottom border-light">
+                            <span class="text-muted small"><i class="fa-solid fa-calculator text-success me-2"></i>{{ t.total_work_hours }}:</span>
+                            <span class="fw-bold text-success">{{ sch.total_work_hours }} {{ t.hours }}</span>
+                        </div>
+
+                        <!-- Biriktirilgan xodimlar -->
+                        <div class="list-group-item px-0 py-2 d-flex justify-content-between align-items-center">
+                            <span class="text-muted small"><i class="fa-solid fa-users text-primary me-2"></i>{{ t.assigned_employees }}:</span>
+                            <span class="badge bg-primary text-white rounded-pill px-3">{{ sch.employee_count }}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Amallar paneli -->
+                {% if request.user.is_superuser or request.user.profile.is_hr %}
+                <div class="card-footer bg-light px-4 py-2 border-top d-flex justify-content-end gap-2">
+                    <a href="{% url 'work_schedule_edit' sch.id %}" class="btn btn-sm btn-outline-primary">
+                        <i class="fa-solid fa-pen-to-square me-1"></i> {{ t.edit }}
+                    </a>
+                    {% if not sch.is_default and sch.employee_count == 0 %}
+                    <form action="{% url 'work_schedule_delete' sch.id %}" method="post" class="d-inline" onsubmit="return confirm('{{ t.confirm_delete }}');">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-sm btn-outline-danger">
+                            <i class="fa-solid fa-trash me-1"></i> {{ t.delete }}
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        {% empty %}
+        <div class="col-12">
+            <div class="card border-0 shadow-sm rounded-3 p-5 text-center">
+                <i class="fa-solid fa-calendar-xmark fa-3x text-muted mb-3 opacity-50"></i>
+                <h4 class="fw-bold text-dark">Hozircha ish jadvallari mavjud emas</h4>
+                <p class="text-muted">Yangi jadval qo'shish uchun yuqoridagi tugmani bosing.</p>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+</div>
+{% endblock %}

@@ -1,0 +1,47 @@
+# Muhit va maxfiy kalitlar
+.env
+*.env
+!.env.example
+!.env_template
+
+# Virtual muhitlar va IDE
+venv/
+.venv/
+.idea/
+.vscode/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Ma'lumotlar bazalari va runtime ma'lumotlar
+*.sqlite3
+*.sqlite3-*
+*.db
+*.lock
+terminals.json
+users.json
+known_devices.json
+network_audit_report.json
+subscribers.json
+pending.json
+events.json
+
+# Loglar va vaqtinchalik fayllar
+*.log
+*.log.*
+logs/
+scratch/
+Yuklangan_Videolar/
+*.jpg
+*.jpeg
+*.png
+!core/static/**/*
+
+# PyInstaller va build artefaktlari
+build/
+dist/
+*.exe
+*.msi
+*.spec
+*.DDF
+staticfiles/

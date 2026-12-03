@@ -1,0 +1,239 @@
+{% extends 'core/base.html' %}
+
+{% block title %}{{ employee.full_name }} — {{ t.employees }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb mb-1">
+                <li class="breadcrumb-item"><a href="{% url 'employee_list' %}">{{ t.employees }}</a></li>
+                <li class="breadcrumb-item active">{{ employee.full_name }}</li>
+            </ol>
+        </nav>
+        <h2 class="fw-bold text-dark mb-0">{{ employee.full_name }}</h2>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{% url 'attendance_edit' pk=employee.id %}?date={{ selected_date|date:'Y-m-d' }}" class="btn btn-warning text-dark fw-semibold shadow-sm">
+            <i class="fa-solid fa-clock-rotate-left me-1"></i> {{ t.attendance_edit_title }}
+        </a>
+        <a href="{% url 'employee_edit' pk=employee.id %}" class="btn btn-primary shadow-sm">
+            <i class="fa-solid fa-pen-to-square me-1"></i> {{ t.edit }}
+        </a>
+    </div>
+</div>
+
+<div class="row g-4 mb-4">
+    <!-- Profil kartasi -->
+    <div class="col-lg-4">
+        <div class="card border-0 shadow-sm rounded-3">
+            <div class="card-body p-4 text-center">
+                <div class="avatar-placeholder rounded-circle bg-primary bg-opacity-10 text-primary mx-auto d-flex align-items-center justify-content-center mb-3" style="width: 80px; height: 80px; font-size: 2rem;">
+                    <i class="fa-solid fa-user"></i>
+                </div>
+                <h4 class="fw-bold mb-1">{{ employee.full_name }}</h4>
+                <p class="text-muted mb-2">{{ employee.position|default:"—" }}</p>
+                <div>
+                    {% if employee.is_active %}
+                        <span class="badge bg-success bg-opacity-10 text-success px-3 py-2 rounded-pill"><i class="fa-solid fa-circle-check me-1"></i> {{ t.active }}</span>
+                    {% else %}
+                        <span class="badge bg-danger bg-opacity-10 text-danger px-3 py-2 rounded-pill"><i class="fa-solid fa-circle-xmark me-1"></i> {{ t.inactive }}</span>
+                    {% endif %}
+                </div>
+
+                <hr class="my-4">
+
+                <div class="text-start">
+                    <div class="mb-3">
+                        <small class="text-muted d-block">{{ t.tab_number }}</small>
+                        <span class="fw-bold font-monospace fs-6">{{ employee.tab_number }}</span>
+                    </div>
+                    <div class="mb-3">
+                        <small class="text-muted d-block">{{ t.department }}</small>
+                        <span class="fw-semibold">{{ employee.department_name }}</span>
+                    </div>
+                    <div class="mb-3">
+                        <small class="text-muted d-block">{{ t.schedule }}</small>
+                        <span class="fw-semibold text-primary">
+                            <i class="fa-solid fa-business-time me-1"></i> {{ employee.schedule.name|default:"Standart rejim" }}
+                        </span>
+                    </div>
+                    <div class="mb-3">
+                        <small class="text-muted d-block">{{ t.work_hours }}</small>
+                        <span class="font-monospace text-dark fw-bold">
+                            {{ employee.effective_work_start|time:"H:i" }} — {{ employee.effective_work_end|time:"H:i" }}
+                        </span>
+                    </div>
+                    <div class="mb-3">
+                        <small class="text-muted d-block">{{ t.lunch_time }}</small>
+                        <span class="font-monospace text-warning-emphasis fw-bold">
+                            <i class="fa-solid fa-utensils me-1"></i> {{ employee.effective_lunch_start|time:"H:i" }} — {{ employee.effective_lunch_end|time:"H:i" }}
+                        </span>
+                    </div>
+                    <div class="mb-3">
+                        <small class="text-muted d-block">{{ t.late_tolerance }}</small>
+                        <span class="badge bg-light text-dark border">{{ employee.effective_late_tolerance }} {{ t.minutes }}</span>
+                    </div>
+                    <div class="mb-3">
+                        <small class="text-muted d-block">{{ t.card_uid }}</small>
+                        <span class="badge bg-light text-dark font-monospace border px-2 py-1">{{ employee.card_uid }}</span>
+                    </div>
+                    <div class="mb-3">
+                        <small class="text-muted d-block">{{ t.phone }}</small>
+                        <span>{{ employee.phone|default:"—" }}</span>
+                    </div>
+                    <div>
+                        <small class="text-muted d-block">Oxirgi 30 kunlik davomat</small>
+                        <span class="fw-bold text-success">{{ attendance_days }} kun</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tanlangan kungi yozuvlar va ish vaqti -->
+    <div class="col-lg-8">
+        <div class="card border-0 shadow-sm rounded-3 mb-4">
+            <div class="card-header bg-white py-3 border-0">
+                <form method="GET" class="row g-2 align-items-center">
+                    <div class="col-auto">
+                        <label class="fw-semibold text-dark">{{ t.date }}:</label>
+                    </div>
+                    <div class="col-auto">
+                        <input type="date" name="date" class="form-control" value="{{ selected_date|date:'Y-m-d' }}" onchange="this.form.submit()">
+                    </div>
+                    <div class="col-auto">
+                        <button type="submit" class="btn btn-outline-primary"><i class="fa-solid fa-filter me-1"></i> {{ t.view }}</button>
+                    </div>
+                </form>
+            </div>
+            <div class="card-body pt-0">
+                <div class="row g-3 mb-4">
+                    <div class="col-6 col-md-3">
+                        <div class="p-3 bg-light rounded-3 border h-100">
+                            <div class="text-muted small">{{ t.first_entry }}</div>
+                            <div class="fs-5 fw-bold text-success font-monospace">{{ first_entry }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-3 bg-light rounded-3 border h-100">
+                            <div class="text-muted small">{{ t.last_exit }}</div>
+                            <div class="fs-5 fw-bold text-warning-emphasis font-monospace">{{ last_exit }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-3 bg-light rounded-3 border h-100">
+                            <div class="text-muted small">{{ t.worked_hours }}</div>
+                            <div class="fs-5 fw-bold text-primary">{{ total_hours }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-3 bg-light rounded-3 border h-100">
+                            <div class="text-muted small">{{ t.status }}</div>
+                            <div class="fs-6 fw-bold mt-1">
+                                {% if not was_present %}
+                                    <span class="text-muted">—</span>
+                                {% elif is_late %}
+                                    <span class="text-danger"><i class="fa-solid fa-triangle-exclamation me-1"></i> {{ t.late_status }} ({{ late_minutes }} {{ t.minutes }})</span>
+                                {% else %}
+                                    <span class="text-success"><i class="fa-solid fa-circle-check me-1"></i> {{ t.on_time }}</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="fw-bold mb-0">{{ t.recent_logs }} ({{ selected_date|date:"d.m.Y" }})</h5>
+                    <a href="{% url 'attendance_edit' pk=employee.id %}?date={{ selected_date|date:'Y-m-d' }}" class="btn btn-sm btn-outline-warning text-dark">
+                        <i class="fa-solid fa-pen-to-square me-1"></i> {{ t.attendance_edit_title }}
+                    </a>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle">
+                        <thead class="table-light">
+                            <tr>
+                                <th>#</th>
+                                <th>{{ t.time }}</th>
+                                <th>{{ t.action }}</th>
+                                <th>Turniket</th>
+                                <th>{{ t.note }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for log in logs %}
+                            <tr>
+                                <td>{{ forloop.counter }}</td>
+                                <td class="fw-bold font-monospace">{{ log.timestamp|date:"H:i:s" }}</td>
+                                <td>
+                                    {% if log.action == 'KIRISH' %}
+                                        <span class="badge bg-success text-white px-3 py-1 shadow-sm"><i class="fa-solid fa-arrow-right-to-bracket me-1"></i> {{ t.action_entry }}</span>
+                                    {% else %}
+                                        <span class="badge bg-warning text-dark px-3 py-1 shadow-sm"><i class="fa-solid fa-arrow-right-from-bracket me-1"></i> {{ t.action_exit }}</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if log.is_manual %}
+                                        <span class="badge bg-warning bg-opacity-25 text-dark"><i class="fa-solid fa-hand me-1"></i> {{ t.is_manual }}</span>
+                                    {% else %}
+                                        <span class="badge bg-secondary bg-opacity-10 text-muted"><i class="fa-solid fa-id-card me-1"></i> {{ log.device.name|default:"Turniket" }}</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-muted small">{{ log.note|default:"—" }}</td>
+                            </tr>
+                            {% empty %}
+                            <tr>
+                                <td colspan="5" class="text-center py-4 text-muted">
+                                    <i class="fa-solid fa-calendar-xmark fa-2x mb-2 d-block opacity-50"></i>
+                                    {{ t.no_logs_today }}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+                {% if daily_history %}
+                <hr class="my-4">
+                <h5 class="fw-bold mb-3"><i class="fa-solid fa-calendar-days text-primary me-2"></i>{{ t.daily_history }}</h5>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle">
+                        <thead class="table-light">
+                            <tr>
+                                <th>{{ t.date }}</th>
+                                <th class="text-center">{{ t.first_entry }}</th>
+                                <th class="text-center">{{ t.last_exit }}</th>
+                                <th class="text-center">{{ t.worked_hours }}</th>
+                                <th class="text-center">{{ t.status }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for d in daily_history %}
+                            <tr>
+                                <td>
+                                    <a href="?date={{ d.date|date:'Y-m-d' }}" class="fw-semibold text-decoration-none {% if d.date == selected_date %}text-primary{% else %}text-dark{% endif %}">
+                                        {{ d.date|date:"d.m.Y (D)" }}
+                                    </a>
+                                </td>
+                                <td class="text-center font-monospace text-success fw-semibold">{{ d.first_entry }}</td>
+                                <td class="text-center font-monospace text-dark fw-semibold">{{ d.last_exit }}</td>
+                                <td class="text-center font-monospace fw-bold text-primary">{{ d.worked_hours_str }}</td>
+                                <td class="text-center">
+                                    {% if d.is_late %}
+                                        <span class="badge bg-danger-subtle text-danger">{{ t.late_status }} (+{{ d.late_minutes }} {{ t.minutes }})</span>
+                                    {% else %}
+                                        <span class="badge bg-success-subtle text-success">{{ t.on_time }}</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

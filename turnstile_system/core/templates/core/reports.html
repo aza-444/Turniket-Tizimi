@@ -1,0 +1,211 @@
+{% extends 'core/base.html' %}
+
+{% block title %}{{ t.reports_title }}{% endblock %}
+
+{% block extra_css %}
+<style>
+    @media print {
+        .no-print, header, nav, .navbar, .sidebar, .btn, form {
+            display: none !important;
+        }
+        body {
+            background: #ffffff !important;
+            color: #000000 !important;
+            padding: 0;
+            margin: 0;
+        }
+        .container-fluid {
+            width: 100% !important;
+            padding: 0 !important;
+        }
+        .card {
+            border: none !important;
+            box-shadow: none !important;
+        }
+        .table {
+            border-color: #dee2e6 !important;
+        }
+        .print-header {
+            display: block !important;
+        }
+    }
+    .print-header {
+        display: none;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <!-- Chop etish uchun maxsus sarlavha -->
+    <div class="print-header text-center mb-4">
+        <h3 class="fw-bold mb-1">{{ t.reports_title }}</h3>
+        <p class="text-muted mb-0">{{ t.period_label }}: {{ start_date|date:'d.m.Y' }} — {{ end_date|date:'d.m.Y' }} | {{ t.business_days_label }}: {{ total_work_days }}</p>
+    </div>
+
+    <!-- Sahifa sarlavhasi va amallar -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2 no-print">
+        <div>
+            <h2 class="h3 fw-bold text-dark mb-1">
+                <i class="fa-solid fa-chart-column text-primary me-2"></i>{{ t.reports_title }}
+            </h2>
+            <p class="text-muted mb-0">{{ t.reports_subtitle }}</p>
+        </div>
+        <div class="d-flex gap-2">
+            <button type="button" onclick="window.print()" class="btn btn-outline-secondary shadow-sm">
+                <i class="fa-solid fa-print me-1"></i>{{ t.print_btn }}
+            </button>
+        </div>
+    </div>
+
+    <!-- Filtr paneli -->
+    <div class="card shadow-sm border-0 mb-4 no-print">
+        <div class="card-body p-3 p-md-4">
+            <form method="get" action="{% url 'reports' %}" class="row g-3 align-items-end">
+                <!-- Qidiruv (ID / Tabel / F.I.O.) -->
+                <div class="col-12 col-md-3">
+                    <label for="report-search" class="form-label fw-semibold text-secondary small">
+                        <i class="fa-solid fa-magnifying-glass me-1"></i>{{ t.search_employee }}
+                    </label>
+                    <input type="text" id="report-search" name="q" class="form-control" placeholder="ID, Tabel №, F.I.O..." value="{{ query }}">
+                </div>
+
+                <!-- Boshlanish sanasi -->
+                <div class="col-6 col-md-2">
+                    <label for="start_date" class="form-label fw-semibold text-secondary small">
+                        <i class="fa-regular fa-calendar-plus me-1"></i>{{ t.start_date }}
+                    </label>
+                    <input type="date" id="start_date" name="start_date" class="form-control" value="{{ start_date|date:'Y-m-d' }}">
+                </div>
+
+                <!-- Tugash sanasi -->
+                <div class="col-6 col-md-2">
+                    <label for="end_date" class="form-label fw-semibold text-secondary small">
+                        <i class="fa-regular fa-calendar-check me-1"></i>{{ t.end_date }}
+                    </label>
+                    <input type="date" id="end_date" name="end_date" class="form-control" value="{{ end_date|date:'Y-m-d' }}">
+                </div>
+
+                <!-- Bo'lim filtri -->
+                <div class="col-12 col-md-3">
+                    <label for="department" class="form-label fw-semibold text-secondary small">
+                        <i class="fa-solid fa-building me-1"></i>{{ t.department }}
+                    </label>
+                    <select id="department" name="department" class="form-select">
+                        <option value="">{{ t.all_departments }}</option>
+                        {% for dept in departments %}
+                        <option value="{{ dept.id }}" {% if selected_department == dept.id|stringformat:"s" %}selected{% endif %}>
+                            {{ dept.name }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <!-- Filtrlash tugmalari -->
+                <div class="col-12 col-md-2 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary flex-grow-1">
+                        <i class="fa-solid fa-filter me-1"></i>{{ t.filter }}
+                    </button>
+                    <a href="{% url 'reports' %}" class="btn btn-outline-secondary" title="{{ t.filter_clean }}">
+                        <i class="fa-solid fa-rotate-left"></i>
+                    </a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Summary (Xulosa ma'lumoti) -->
+    <div class="alert alert-primary bg-primary bg-opacity-10 border-primary border-opacity-25 d-flex flex-wrap align-items-center justify-content-between p-3 mb-4 rounded-3">
+        <div class="d-flex align-items-center gap-2">
+            <i class="fa-solid fa-circle-info text-primary fs-5"></i>
+            <span class="fw-semibold text-dark">
+                {{ t.period_label }}: {{ start_date|date:'d.m.Y' }} — {{ end_date|date:'d.m.Y' }} | {{ t.business_days_label }}: {{ total_work_days }}
+            </span>
+        </div>
+        <div class="text-muted small">
+            {{ t.employees_count_label }}: <strong class="text-dark">{{ report_data|length }}</strong>
+        </div>
+    </div>
+
+    <!-- Hisobot jadvali -->
+    <div class="card shadow-sm border-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th scope="col" class="text-center" style="width: 50px;">#</th>
+                        <th scope="col">{{ t.employees }}</th>
+                        <th scope="col" style="width: 110px;">{{ t.tab_number }}</th>
+                        <th scope="col">{{ t.department }}</th>
+                        <th scope="col" class="text-center" style="width: 110px;">{{ t.avg_entry }}</th>
+                        <th scope="col" class="text-center" style="width: 110px;">{{ t.avg_exit }}</th>
+                        <th scope="col" class="text-center" style="width: 120px;">{{ t.work_days_count }}</th>
+                        <th scope="col" class="text-center" style="width: 130px;">{{ t.absent_days_count }}</th>
+                        <th scope="col" class="text-center" style="width: 110px;">{{ t.late_days_count }}</th>
+                        <th scope="col" class="text-center" style="width: 110px;">{{ t.total_hours }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in report_data %}
+                    <tr class="{% if row.absent_days > 5 %}table-danger{% endif %}">
+                        <td class="text-center text-muted fw-bold">{{ forloop.counter }}</td>
+                        <td>
+                            <a href="{% url 'employee_detail' row.employee.id %}" class="fw-bold text-decoration-none text-dark hover-primary">
+                                {{ row.employee.full_name }}
+                            </a>
+                        </td>
+                        <td>
+                            <span class="badge bg-light text-dark border font-monospace">{{ row.employee.tab_number }}</span>
+                        </td>
+                        <td>
+                            <span class="text-secondary">{{ row.employee.department_name }}</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge bg-success-subtle text-success font-monospace">{{ row.avg_entry }}</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge bg-warning-subtle text-dark font-monospace">{{ row.avg_exit }}</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="fw-semibold text-success">{{ row.work_days }}</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="{% if row.absent_days > 5 %}text-danger fw-bold{% else %}text-muted{% endif %}">
+                                {{ row.absent_days }}
+                            </span>
+                        </td>
+                        <td class="text-center">
+                            <span class="{% if row.late_days > 3 %}text-danger fw-bold{% else %}text-muted{% endif %}">
+                                {{ row.late_days }}
+                            </span>
+                        </td>
+                        <td class="text-center">
+                            <span class="font-monospace fw-semibold text-dark">{{ row.total_hours }}</span>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="10" class="text-center py-5 text-muted">
+                            <div class="my-4">
+                                <i class="fa-solid fa-chart-pie fa-3x text-secondary opacity-50 mb-3 d-block"></i>
+                                <h6 class="fw-semibold text-secondary mb-1">Ma'lumot topilmadi</h6>
+                                <p class="small text-muted mb-0">Tanlangan davr va bo'lim bo'yicha hech qanday ma'lumot mavjud emas</p>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="card-footer bg-white border-top py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="text-muted small">
+                Jami: <strong class="text-dark">{{ report_data|length }}</strong> nafar xodim hisobotda
+            </span>
+            <div class="small d-flex gap-3">
+                <span class="text-muted"><span class="badge bg-danger bg-opacity-25 text-danger border border-danger me-1">■</span> Kelmagan kunlar > 5</span>
+                <span class="text-danger fw-bold"><i class="fa-solid fa-triangle-exclamation me-1"></i> Kechikishlar > 3</span>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

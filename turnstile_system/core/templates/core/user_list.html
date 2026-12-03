@@ -1,0 +1,126 @@
+{% extends 'core/base.html' %}
+
+{% block title %}{{ t.users_title }} — {{ t.app_title }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2 class="fw-bold text-dark mb-1">
+            <i class="fa-solid fa-user-shield text-primary me-2"></i> {{ t.users_title }}
+        </h2>
+        <p class="text-muted mb-0">{{ t.users_subtitle }}</p>
+    </div>
+    <div>
+        <a href="{% url 'user_create' %}" class="btn btn-primary shadow-sm">
+            <i class="fa-solid fa-user-plus me-1"></i> {{ t.add_user }}
+        </a>
+    </div>
+</div>
+
+<!-- Rollar haqida tushuntirish paneli -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="p-3 bg-white rounded-3 shadow-sm border-start border-4 border-danger h-100">
+            <h6 class="fw-bold text-danger mb-1"><i class="fa-solid fa-crown me-1"></i> {{ t.admin_role }}</h6>
+            <p class="small text-muted mb-0">Barcha huquqlarga ega / Полный доступ ко всем разделам.</p>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="p-3 bg-white rounded-3 shadow-sm border-start border-4 border-primary h-100">
+            <h6 class="fw-bold text-primary mb-1"><i class="fa-solid fa-user-tie me-1"></i> {{ t.hr_role }}</h6>
+            <p class="small text-muted mb-0">Xodimlar, ish vaqti, hisobotlar / Сотрудники, графики и отчёты.</p>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="p-3 bg-white rounded-3 shadow-sm border-start border-4 border-dark h-100">
+            <h6 class="fw-bold text-dark mb-1"><i class="fa-solid fa-person-military-pointing me-1"></i> {{ t.security_role }}</h6>
+            <p class="small text-muted mb-0">Turniketlar va jurnal / Мониторинг турникетов и журнал.</p>
+        </div>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm rounded-3">
+    <div class="card-header bg-white py-3 border-0 d-flex justify-content-between align-items-center">
+        <h5 class="fw-bold mb-0 text-dark">{{ t.users_title }}</h5>
+        <span class="badge bg-light text-muted border">{{ users|length }}</span>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light small">
+                    <tr>
+                        <th>#</th>
+                        <th>Login</th>
+                        <th>{{ t.full_name }}</th>
+                        <th>Email</th>
+                        <th>{{ t.role_col }}</th>
+                        <th>{{ t.status }}</th>
+                        <th>{{ t.last_login_col }}</th>
+                        <th class="text-end">{{ t.actions }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for u in users %}
+                    <tr>
+                        <td class="text-secondary fw-semibold">{{ forloop.counter }}</td>
+                        <td class="fw-bold font-monospace">
+                            {{ u.username }}
+                        </td>
+                        <td>{{ u.first_name|default:"—" }}</td>
+                        <td class="small text-muted">{{ u.email|default:"—" }}</td>
+                        <td>
+                            {% if u.is_superuser or u.profile.role == 'admin' %}
+                                <span class="badge bg-danger bg-opacity-10 text-danger px-3 py-2 rounded-pill fw-bold">
+                                    <i class="fa-solid fa-crown me-1"></i> {{ t.admin_role }}
+                                </span>
+                            {% elif u.profile.role == 'hr' %}
+                                <span class="badge bg-primary bg-opacity-10 text-primary px-3 py-2 rounded-pill fw-bold">
+                                    <i class="fa-solid fa-user-tie me-1"></i> {{ t.hr_role }}
+                                </span>
+                            {% elif u.profile.role == 'security' %}
+                                <span class="badge bg-dark bg-opacity-10 text-dark px-3 py-2 rounded-pill fw-bold">
+                                    <i class="fa-solid fa-person-military-pointing me-1"></i> {{ t.security_role }}
+                                </span>
+                            {% else %}
+                                <span class="badge bg-secondary bg-opacity-10 text-secondary px-3 py-2 rounded-pill fw-bold">
+                                    <i class="fa-solid fa-eye me-1"></i> {{ t.viewer_role }}
+                                </span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if u.is_active %}
+                                <span class="badge bg-success bg-opacity-10 text-success"><i class="fa-solid fa-circle-check me-1"></i> {{ t.active }}</span>
+                            {% else %}
+                                <span class="badge bg-danger bg-opacity-10 text-danger"><i class="fa-solid fa-circle-xmark me-1"></i> {{ t.inactive }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="small text-muted font-monospace">
+                            {{ u.last_login|date:"d.m.Y H:i"|default:"—" }}
+                        </td>
+                        <td class="text-end">
+                            <a href="{% url 'user_edit' pk=u.id %}" class="btn btn-sm btn-outline-warning text-dark me-1" title="{{ t.edit }}">
+                                <i class="fa-solid fa-pen-to-square"></i>
+                            </a>
+                            {% if u.id != request.user.id %}
+                                <form action="{% url 'user_delete' pk=u.id %}" method="POST" class="delete-form d-inline" onsubmit="return confirm('{{ t.confirm_delete }}');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" title="{{ t.delete }}">
+                                        <i class="fa-solid fa-trash"></i>
+                                    </button>
+                                </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="8" class="text-center py-4 text-muted">
+                            Foydalanuvchilar topilmadi
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,144 @@
+{% extends "core/base.html" %}
+
+{% block title %}{{ title }} — Turniket Tizimi{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-0">
+
+    <div class="d-flex align-items-center justify-content-between mb-4">
+        <div>
+            <h2 class="h3 fw-bold text-dark mb-1">
+                <i class="fa-solid fa-server text-primary me-2"></i> {{ title }}
+            </h2>
+            <p class="text-muted mb-0">Hikvision ISAPI terminali tarmoq parametrlarini kiriting</p>
+        </div>
+        <a href="{% url 'turnstile_device_list' %}" class="btn btn-outline-secondary">
+            <i class="fa-solid fa-arrow-left me-1"></i> Turniketlar ro'yxatiga qaytish
+        </a>
+    </div>
+
+    <div class="row">
+        <div class="col-12 col-lg-8 col-xl-7">
+            <div class="card border-0 shadow-sm rounded-3">
+                <div class="card-body p-4">
+                    <form method="post" novalidate>
+                        {% csrf_token %}
+
+                        {% if form.non_field_errors %}
+                            <div class="alert alert-danger mb-4">
+                                {% for error in form.non_field_errors %}
+                                    <div><i class="fa-solid fa-circle-exclamation me-1"></i> {{ error }}</div>
+                                {% endfor %}
+                            </div>
+                        {% endif %}
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold text-dark">Turniket nomi <span class="text-danger">*</span></label>
+                            {{ form.name }}
+                            {% if form.name.errors %}
+                                <div class="text-danger small mt-1">{{ form.name.errors.0 }}</div>
+                            {% endif %}
+                            <small class="text-muted">Masalan: Asosiy kirish eshigi (DS-K1T671M)</small>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-8">
+                                <label class="form-label fw-bold text-dark">IP Manzil <span class="text-danger">*</span></label>
+                                {{ form.ip_address }}
+                                {% if form.ip_address.errors %}
+                                    <div class="text-danger small mt-1">{{ form.ip_address.errors.0 }}</div>
+                                {% endif %}
+                                <small class="text-muted">Masalan: 192.168.1.10</small>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold text-dark">Port</label>
+                                {{ form.port }}
+                                {% if form.port.errors %}
+                                    <div class="text-danger small mt-1">{{ form.port.errors.0 }}</div>
+                                {% endif %}
+                                <small class="text-muted">Standart: 80</small>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold text-dark">Turniket Logini (Username) <span class="text-danger">*</span></label>
+                                {{ form.username }}
+                                {% if form.username.errors %}
+                                    <div class="text-danger small mt-1">{{ form.username.errors.0 }}</div>
+                                {% endif %}
+                                <small class="text-muted">Standart: admin</small>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold text-dark">Turniket Paroli <span class="text-danger">*</span></label>
+                                {{ form.password }}
+                                {% if form.password.errors %}
+                                    <div class="text-danger small mt-1">{{ form.password.errors.0 }}</div>
+                                {% endif %}
+                                <small class="text-muted">Qurilmaga o'rnatilgan parol</small>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold text-dark">Yo'nalish <span class="text-danger">*</span></label>
+                                {{ form.direction }}
+                                {% if form.direction.errors %}
+                                    <div class="text-danger small mt-1">{{ form.direction.errors.0 }}</div>
+                                {% endif %}
+                                <small class="text-muted">O'tish turi (Kirish yoki Chiqish)</small>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold text-dark">Eshik / Rele raqami</label>
+                                {{ form.door_number }}
+                                {% if form.door_number.errors %}
+                                    <div class="text-danger small mt-1">{{ form.door_number.errors.0 }}</div>
+                                {% endif %}
+                                <small class="text-muted">Odatda 1-eshik</small>
+                            </div>
+                        </div>
+
+                        <div class="form-check form-switch mb-4">
+                            {{ form.is_active }}
+                            <label class="form-check-label fw-semibold text-dark" for="{{ form.is_active.id_for_label }}">
+                                Turniket faol (Avtomatik sinxronizatsiya va monitoring yoqilgan)
+                            </label>
+                        </div>
+
+                        <div class="d-flex gap-2">
+                            <button type="submit" class="btn btn-primary px-4 shadow-sm">
+                                <i class="fa-solid fa-floppy-disk me-1"></i> Saqlash
+                            </button>
+                            <a href="{% url 'turnstile_device_list' %}" class="btn btn-light border px-3">
+                                Bekor qilish
+                            </a>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Yordamchi ma'lumotlar kartasi -->
+        <div class="col-12 col-lg-4 col-xl-5 mt-4 mt-lg-0">
+            <div class="card border-0 shadow-sm rounded-3 bg-light">
+                <div class="card-body p-4">
+                    <h5 class="fw-bold text-dark mb-3">
+                        <i class="fa-solid fa-circle-question text-primary me-2"></i> Hikvision ISAPI ulanish qo'llanmasi
+                    </h5>
+                    <ul class="text-muted small ps-3 mb-3" style="line-height: 1.7;">
+                        <li>Turniket kompyuter bilan bir xil lokal tarmoqda (LAN) bo'lishi kerak.</li>
+                        <li>Qurilma IP manzili statik (o'zgarmas) qilib belgilangan bo'lishi maqsadga muvofiq.</li>
+                        <li>Qurilmada <strong>Hikvision ISAPI (HTTP Digest Auth)</strong> ochiq bo'lishi shart.</li>
+                        <li>Saqlash tugmasini bosishingiz bilanoq, tizim qurilma bilan aloqa qiladi va model hamda seriya raqamini avtomatik aniqlaydi.</li>
+                    </ul>
+
+                    <div class="alert alert-info border-0 mb-0 small">
+                        <i class="fa-solid fa-shield-halved me-1"></i> <strong>Xavfsizlik:</strong> Turniket login va parollari faqat lokal serverda saqlanadi va tashqi tarmoqqa uzatilmaydi.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div>
+{% endblock %}

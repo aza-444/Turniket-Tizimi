@@ -1,0 +1,482 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Turniket Tizimi{% endblock %}</title>
+
+    <!-- Bootstrap 5.3.2 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-T3c6CoIi6uLrA9TneNEoa7RxnatzjcDSCmG1MXxSR1GAsXEV/Dwwykc2MPK8M2HN" crossorigin="anonymous">
+
+    <!-- Font Awesome 6.5.1 CSS -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+
+    <style>
+        :root {
+            --sidebar-width: 260px;
+            --sidebar-bg: #1e293b;
+            --sidebar-text: #ffffff;
+            --primary-blue: #3b82f6;
+            --body-bg: #f1f5f9;
+        }
+
+        body {
+            background-color: var(--body-bg);
+            color: #334155;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            min-height: 100vh;
+            margin: 0;
+            padding: 0;
+        }
+
+        /* Sidebar Styling */
+        .sidebar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            width: var(--sidebar-width);
+            background-color: var(--sidebar-bg);
+            color: var(--sidebar-text);
+            z-index: 1030;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            transition: all 0.3s ease;
+        }
+
+        .sidebar-header {
+            padding: 1.25rem 1.25rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            display: flex;
+            align-items: center;
+        }
+
+        .sidebar-brand {
+            color: #ffffff;
+            text-decoration: none;
+            font-size: 1.2rem;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            letter-spacing: 0.3px;
+        }
+
+        .sidebar-brand:hover {
+            color: #ffffff;
+        }
+
+        .sidebar-menu {
+            padding: 1rem 0.75rem;
+            list-style: none;
+            margin: 0;
+            flex-grow: 1;
+        }
+
+        .sidebar-item {
+            margin-bottom: 0.35rem;
+        }
+
+        .sidebar-link {
+            display: flex;
+            align-items: center;
+            gap: 0.85rem;
+            padding: 0.7rem 1rem;
+            color: #94a3b8;
+            text-decoration: none;
+            font-size: 0.95rem;
+            font-weight: 500;
+            border-radius: 0.5rem;
+            transition: all 0.2s ease-in-out;
+        }
+
+        .sidebar-link i {
+            font-size: 1.1rem;
+            width: 1.4rem;
+            text-align: center;
+        }
+
+        .sidebar-link:hover {
+            color: #ffffff;
+            background-color: rgba(255, 255, 255, 0.08);
+        }
+
+        .sidebar-link.active {
+            background-color: var(--primary-blue) !important;
+            color: #ffffff !important;
+            font-weight: 600;
+            box-shadow: 0 4px 6px -1px rgba(59, 130, 246, 0.35);
+        }
+
+        .sidebar-footer {
+            padding: 1rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            font-size: 0.8rem;
+            color: #64748b;
+            text-align: center;
+        }
+
+        /* Main Content Wrapper */
+        .main-wrapper {
+            margin-left: var(--sidebar-width);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            transition: margin-left 0.3s ease;
+        }
+
+        /* Top Bar */
+        .topbar {
+            background-color: #ffffff;
+            border-bottom: 1px solid #e2e8f0;
+            padding: 0.85rem 1.75rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            position: sticky;
+            top: 0;
+            z-index: 1020;
+            box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05);
+        }
+
+        .topbar-title {
+            font-size: 1rem;
+            font-weight: 600;
+            color: #334155;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .topbar-datetime {
+            background-color: #f8fafc;
+            border: 1px solid #e2e8f0;
+            padding: 0.4rem 0.9rem;
+            border-radius: 50rem;
+            font-size: 0.875rem;
+            color: #475569;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        /* Main Content Area */
+        .content-area {
+            padding: 1.75rem;
+            flex: 1;
+        }
+
+        /* Alert Styling */
+        .alert {
+            border: none;
+            border-radius: 0.5rem;
+        }
+
+        .alert-success {
+            background-color: #ecfdf5;
+            color: #065f46;
+            border-left: 4px solid #10b981;
+        }
+
+        .alert-danger {
+            background-color: #fef2f2;
+            color: #991b1b;
+            border-left: 4px solid #ef4444;
+        }
+
+        .alert-warning {
+            background-color: #fffbeb;
+            color: #92400e;
+            border-left: 4px solid #f59e0b;
+        }
+
+        .alert-info {
+            background-color: #eff6ff;
+            color: #1e40af;
+            border-left: 4px solid #3b82f6;
+        }
+
+        /* Responsive sidebar for mobile */
+        @media (max-width: 991.98px) {
+            .sidebar {
+                transform: translateX(-100%);
+            }
+            .sidebar.show {
+                transform: translateX(0);
+            }
+            .main-wrapper {
+                margin-left: 0;
+            }
+            .mobile-toggle {
+                display: inline-block !important;
+            }
+        }
+
+        .mobile-toggle {
+            display: none;
+            background: none;
+            border: none;
+            color: #334155;
+            font-size: 1.25rem;
+            cursor: pointer;
+            padding: 0.25rem;
+        }
+
+        .badge-kirish {
+            background-color: #10b981;
+            color: #ffffff;
+            font-weight: 600;
+            padding: 0.4em 0.7em;
+            border-radius: 50rem;
+        }
+
+        .badge-chiqish {
+            background-color: #f59e0b;
+            color: #1e293b;
+            font-weight: 600;
+            padding: 0.4em 0.7em;
+            border-radius: 50rem;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Sidebar -->
+    <aside class="sidebar" id="appSidebar">
+        <div class="sidebar-header">
+            <a href="{% url 'dashboard' %}" class="sidebar-brand">
+                <span>🏢 Turniket Tizimi</span>
+            </a>
+        </div>
+
+        <ul class="sidebar-menu">
+            <li class="sidebar-item">
+                <a href="{% url 'dashboard' %}" class="sidebar-link {% if current_page == 'dashboard' %}active{% endif %}">
+                    <i class="fa-solid fa-gauge-high"></i>
+                    <span>{{ t.dashboard }}</span>
+                </a>
+            </li>
+            <li class="sidebar-item">
+                <a href="{% url 'turnstile_page' %}" class="sidebar-link {% if current_page == 'turnstile' or current_page == 'turnstile_page' %}active{% endif %}">
+                    <i class="fa-solid fa-id-card"></i>
+                    <span>{{ t.turnstile_monitor }}</span>
+                </a>
+            </li>
+            <li class="sidebar-item">
+                <a href="{% url 'turnstile_device_list' %}" class="sidebar-link {% if current_page == 'turnstiles' or current_page == 'turnstile_devices' %}active{% endif %}">
+                    <i class="fa-solid fa-server"></i>
+                    <span>{{ t.turnstile_devices }}</span>
+                </a>
+            </li>
+            <li class="sidebar-item">
+                <a href="{% url 'work_schedule_list' %}" class="sidebar-link {% if current_page == 'schedules' %}active{% endif %}">
+                    <i class="fa-solid fa-business-time"></i>
+                    <span>{{ t.work_schedules }}</span>
+                </a>
+            </li>
+            <li class="sidebar-item">
+                <a href="{% url 'employee_list' %}" class="sidebar-link {% if current_page == 'employees' or current_page == 'employee_list' %}active{% endif %}">
+                    <i class="fa-solid fa-users"></i>
+                    <span>{{ t.employees }}</span>
+                </a>
+            </li>
+            <li class="sidebar-item">
+                <a href="{% url 'access_log_list' %}" class="sidebar-link {% if current_page == 'logs' or current_page == 'access_log_list' %}active{% endif %}">
+                    <i class="fa-solid fa-list-check"></i>
+                    <span>{{ t.access_logs }}</span>
+                </a>
+            </li>
+            <li class="sidebar-item">
+                <a href="{% url 'reports' %}" class="sidebar-link {% if current_page == 'reports' %}active{% endif %}">
+                    <i class="fa-solid fa-chart-bar"></i>
+                    <span>{{ t.reports }}</span>
+                </a>
+            </li>
+            <li class="sidebar-item">
+                <a href="{% url 'department_list' %}" class="sidebar-link {% if current_page == 'departments' or current_page == 'department_list' %}active{% endif %}">
+                    <i class="fa-solid fa-building"></i>
+                    <span>{{ t.departments }}</span>
+                </a>
+            </li>
+
+            <!-- Faqat Administrator uchun Foydalanuvchilar va Rollar boshqaruvi -->
+            {% if request.user.is_superuser or request.user.profile.is_admin %}
+            <li class="sidebar-item mt-3 pt-2 border-top border-secondary border-opacity-25">
+                <small class="text-uppercase text-muted fw-bold px-3 d-block mb-1" style="font-size: 0.72rem; letter-spacing: 0.5px;">{{ t.management_section }}</small>
+                <a href="{% url 'user_list' %}" class="sidebar-link {% if current_page == 'users' %}active{% endif %}">
+                    <i class="fa-solid fa-user-shield text-warning"></i>
+                    <span>{{ t.user_management }}</span>
+                </a>
+            </li>
+            {% endif %}
+        </ul>
+
+        <div class="sidebar-footer">
+            {% if request.user.is_authenticated %}
+                <div class="text-start mb-2 p-2 rounded bg-white bg-opacity-10 text-white">
+                    <div class="fw-bold small text-truncate">
+                        <i class="fa-solid fa-circle-user me-1 text-info"></i> {{ request.user.first_name|default:request.user.username }}
+                    </div>
+                    <div class="badge bg-primary bg-opacity-75 small mt-1 d-inline-block">
+                        {% if request.user.is_superuser or request.user.profile.is_admin %}
+                            <i class="fa-solid fa-shield-halved me-1"></i> {{ t.admin_role }}
+                        {% elif request.user.profile.role == 'hr' %}
+                            <i class="fa-solid fa-user-tie me-1"></i> {{ t.hr_role }}
+                        {% elif request.user.profile.role == 'security' %}
+                            <i class="fa-solid fa-person-military-pointing me-1"></i> {{ t.security_role }}
+                        {% else %}
+                            <i class="fa-solid fa-eye me-1"></i> {{ t.viewer_role }}
+                        {% endif %}
+                    </div>
+                </div>
+                <a href="{% url 'logout' %}" class="btn btn-sm btn-outline-danger w-100 py-1 text-white border-danger border-opacity-50">
+                    <i class="fa-solid fa-arrow-right-from-bracket me-1"></i> {{ t.logout }}
+                </a>
+            {% else %}
+                <a href="{% url 'login' %}" class="btn btn-sm btn-primary w-100 py-1">
+                    <i class="fa-solid fa-arrow-right-to-bracket me-1"></i> {{ t.login }}
+                </a>
+            {% endif %}
+            <div class="mt-2 text-white-50" style="font-size: 0.75rem;">{{ t.app_title }} &copy; {% now "Y" %}</div>
+        </div>
+    </aside>
+
+    <!-- Main Wrapper -->
+    <div class="main-wrapper">
+        <!-- Topbar -->
+        <header class="topbar">
+            <div class="d-flex align-items-center gap-2">
+                <button class="mobile-toggle me-2" id="sidebarToggle" aria-label="Menyu">
+                    <i class="fa-solid fa-bars"></i>
+                </button>
+                <div class="topbar-title">
+                    <i class="fa-solid fa-shield-halved text-primary"></i>
+                    <span>{{ t.app_title }}</span>
+                </div>
+            </div>
+
+            <!-- Til almashtirgich (Language Switcher) va Vaqt -->
+            <div class="d-flex align-items-center gap-3">
+                <div class="btn-group btn-group-sm shadow-sm" role="group" aria-label="{{ t.language }}">
+                    <a href="{% url 'set_language' %}?lang=uz" class="btn {% if current_lang == 'uz' %}btn-primary fw-bold text-white{% else %}btn-outline-secondary bg-white text-dark{% endif %}" title="O'zbek tili">
+                        🇺🇿 UZ
+                    </a>
+                    <a href="{% url 'set_language' %}?lang=ru" class="btn {% if current_lang == 'ru' %}btn-primary fw-bold text-white{% else %}btn-outline-secondary bg-white text-dark{% endif %}" title="Русский язык">
+                        🇷🇺 RU
+                    </a>
+                </div>
+
+                <!-- Current Date & Time display -->
+                <div class="topbar-datetime" id="topbarClockWrapper">
+                    <i class="fa-regular fa-clock text-primary"></i>
+                    <span id="currentDateTime">Yuklanmoqda...</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content Area -->
+        <main class="content-area">
+            <!-- Django Messages -->
+            {% if messages %}
+            <div class="messages-container mb-4" id="django-messages">
+                {% for message in messages %}
+                <div class="alert alert-{% if message.tags == 'error' %}danger{% elif message.tags %}{{ message.tags }}{% else %}info{% endif %} alert-dismissible fade show shadow-sm d-flex align-items-center" role="alert">
+                    <div class="me-3 fs-5">
+                        {% if message.tags == 'success' %}
+                            <i class="fa-solid fa-circle-check text-success"></i>
+                        {% elif message.tags == 'error' or message.tags == 'danger' %}
+                            <i class="fa-solid fa-triangle-exclamation text-danger"></i>
+                        {% elif message.tags == 'warning' %}
+                            <i class="fa-solid fa-circle-exclamation text-warning"></i>
+                        {% else %}
+                            <i class="fa-solid fa-circle-info text-primary"></i>
+                        {% endif %}
+                    </div>
+                    <div class="flex-grow-1 fw-medium">
+                        {{ message }}
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Yopish"></button>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            <!-- Block Content -->
+            {% block content %}
+            {% endblock %}
+        </main>
+    </div>
+
+    <!-- Bootstrap 5.3.2 Bundle JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
+
+    <!-- Chart.js 4.4.1 JS -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+    <!-- Global Application Scripts -->
+    <script>
+        // Real-time clock in Uzbek
+        function updateLiveDateTime() {
+            const clockEl = document.getElementById('currentDateTime');
+            if (!clockEl) return;
+
+            const now = new Date();
+            const dayNames = ["Yakshanba", "Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba"];
+            const monthNames = [
+                "yanvar", "fevral", "mart", "aprel", "may", "iyun",
+                "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"
+            ];
+
+            const dayName = dayNames[now.getDay()];
+            const day = String(now.getDate()).padStart(2, '0');
+            const month = monthNames[now.getMonth()];
+            const year = now.getFullYear();
+            const hours = String(now.getHours()).padStart(2, '0');
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            const seconds = String(now.getSeconds()).padStart(2, '0');
+
+            clockEl.textContent = `${day}-${month}, ${year} | ${dayName} ${hours}:${minutes}:${seconds}`;
+        }
+
+        updateLiveDateTime();
+        setInterval(updateLiveDateTime, 1000);
+
+        // Auto-dismiss Django messages after 4 seconds
+        document.addEventListener('DOMContentLoaded', function () {
+            const messageAlerts = document.querySelectorAll('#django-messages .alert');
+            if (messageAlerts.length > 0) {
+                setTimeout(function () {
+                    messageAlerts.forEach(function (alertEl) {
+                        try {
+                            const bsAlert = bootstrap.Alert.getOrCreateInstance(alertEl);
+                            if (bsAlert) {
+                                bsAlert.close();
+                            }
+                        } catch (e) {
+                            alertEl.style.transition = 'opacity 0.5s ease';
+                            alertEl.style.opacity = '0';
+                            setTimeout(() => alertEl.remove(), 500);
+                        }
+                    });
+                }, 4000);
+            }
+
+            // Mobile sidebar toggle
+            const sidebarToggle = document.getElementById('sidebarToggle');
+            const appSidebar = document.getElementById('appSidebar');
+            if (sidebarToggle && appSidebar) {
+                sidebarToggle.addEventListener('click', function () {
+                    appSidebar.classList.toggle('show');
+                });
+            }
+        });
+    </script>
+
+    <!-- Extra JS Block -->
+    {% block extra_js %}
+    {% endblock %}
+</body>
+</html>

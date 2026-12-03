@@ -1,0 +1,20 @@
+[Unit]
+Description=Task Reminder Bot Service
+After=network.target
+
+[Service]
+Type=simple
+User=root
+# Agar boshqa user da bo'lsangiz root ni o'zgartiring (masalan: User=ubuntu)
+WorkingDirectory=/path/to/TaskReminderBot
+# Bot papkasiga bo'lgan to'liq yo'lni yozing
+
+ExecStart=/path/to/TaskReminderBot/venv/bin/python /path/to/TaskReminderBot/main.py
+# venv dagi python manzili va main.py manzili
+
+Restart=always
+RestartSec=5
+# Xatolik bo'lsa 5 soniyadan keyin avtomat qayta ishga tushadi
+
+[Install]
+WantedBy=multi-user.target

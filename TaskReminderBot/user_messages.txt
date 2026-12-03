@@ -1,0 +1,541 @@
+<USER_REQUEST>
+bilaman  sen juda kuchlisan menga kunlik ishlarimni rejalashtirishganman ularni eslatib turish uchun bot  yaratishim kerak botga o'zim ma'lumot kirita olishim kerak eslatish vaqti va h.k.z ularni qilingan qilinmagani boshlagan boshlamaganimni so'rashi kerak bot aniq tiniq xato kamchiliklarsiz ishlashi kerak 
+
+yana nimadir qo'shimchalar tog'irlash kerak bo'lsa qo'sh
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-17T12:26:11+05:00.
+</ADDITIONAL_METADATA>
+<USER_SETTINGS_CHANGE>
+The user changed setting `Model Selection` from None to Gemini 3.1 Pro (High). No need to comment on this change if the user doesn't ask about it. If reporting what model you are, please use a human readable name instead of the exact string.
+</USER_SETTINGS_CHANGE>
+---
+<USER_REQUEST>
+xa faqat men va men bergan odamlar  uchun postgres qlda qil kamchiliksiz qilib o'zbek va ingliz rus tillarida o'zbekston.
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-17T12:29:02+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+Traceback (most recent call last):
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\main.py", line 37, in <module>
+    asyncio.run(main())
+    ~~~~~~~~~~~^^^^^^^^
+  File "C:\Users\AZA\AppData\Local\Python\pythoncore-3.14-64\Lib\asyncio\runners.py", line 204, in run
+    return runner.run(main)
+           ~~~~~~~~~~^^^^^^
+  File "C:\Users\AZA\AppData\Local\Python\pythoncore-3.14-64\Lib\asyncio\runners.py", line 127, in run
+    return self._loop.run_until_complete(task)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "C:\Users\AZA\AppData\Local\Python\pythoncore-3.14-64\Lib\asyncio\base_events.py", line 719, in run_until_complete
+    return future.result()
+           ~~~~~~~~~~~~~^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\main.py", line 19, in main
+    await init_db()
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\database.py", line 33, in init_db
+    async with engine.begin() as conn:
+               ~~~~~~~~~~~~^^
+  File "C:\Users\AZA\AppData\Local\Python\pythoncore-3.14-64\Lib\contextlib.py", line 214, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\sqlalchemy\ext\asyncio\engine.py", line 1068, in begin
+    async with conn:
+               ^^^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\sqlalchemy\ext\asyncio\base.py", line 121, in __aenter__
+    return await self.start(is_ctxmanager=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\sqlalchemy\ext\asyncio\engine.py", line 275, in start
+    await greenlet_spawn(self.sync_engine.connect)
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py", line 201, in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\sqlalchemy\engine\base.py", line 3295, in connect
+    
+<truncated 2832 bytes>
+venv\Lib\site-packages\sqlalchemy\engine\default.py", line 630, in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)  # type: ignore[no-any-return]  # NOQA: E501
+           ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py", line 955, in connect
+    await_only(creator_fn(*arg, **kw)),
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py", line 132, in await_only
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return,attr-defined] # noqa: E501
+           ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py", line 196, in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\asyncpg\connection.py", line 2443, in connect
+    return await connect_utils._connect(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<22 lines>...
+    )
+    ^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\asyncpg\connect_utils.py", line 1218, in _connect
+    conn = await _connect_addr(
+           ^^^^^^^^^^^^^^^^^^^^
+    ...<6 lines>...
+    )
+    ^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\asyncpg\connect_utils.py", line 1054, in _connect_addr
+    return await __connect_addr(params, True, *args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\asyncpg\connect_utils.py", line 1102, in __connect_addr
+    await connected
+asyncpg.exceptions.InvalidPasswordError: password authentication failed for user "postgres"
+(venv) PS C:\Users\AZA\Desktop\Terminal\TaskReminderBot> 
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-17T18:28:40+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+parolni ko'rvor
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-17T18:40:50+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+axa
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-17T18:44:29+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+r.scheduler:Scheduler started
+INFO:root:Bot started!
+INFO:aiogram.dispatcher:Start polling
+INFO:aiogram.dispatcher:Run polling for bot @task_notebot id=8088902603 - 'TASK NOTE BOT'
+INFO:apscheduler.executors.default:Running job "check_reminders (trigger: cron[minute='*'], next run at: 2026-06-18 09:01:00 +05)" (scheduled at 2026-06-18 09:00:00+05:00)
+INFO:apscheduler.executors.default:Job "check_reminders (trigger: cron[minute='*'], next run at: 2026-06-18 09:01:00 +05)" executed successfully
+INFO:aiogram.event:Update id=798249986 is not handled. Duration 0 ms by bot id=8088902603
+ERROR:aiogram.event:Cause exception while process update id=798249986 by bot id=8088902603
+TypeError: cmd_start() missing 1 required positional argument: 'session'
+Traceback (most recent call last):
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\aiogram\dispatcher\dispatcher.py", line 320, in _process_update
+    response = await self.feed_update(bot, update, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\aiogram\dispatcher\dispatcher.py", line 164, in feed_update
+    response = await self.update.wrap_outer_middleware(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<7 lines>...
+    )
+    ^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\aiogram\dispatcher\middlewares\error.py", line 27, in __call__
+    return await handler(event, data)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\aiogram\dispatcher\middlewares\user_context.py", line 58, in __call__
+    return await handler(event, data)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\aiogram\fsm\middleware.py", line 43, in __call__
+    return await handler(event, data)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Li
+<truncated 5238 bytes>
+)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\aiogram\dispatcher\router.py", line 157, in _wrapped
+    return await self._propagate_event(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<4 lines>...
+    )
+    ^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\aiogram\dispatcher\router.py", line 193, in _propagate_event
+    response = await router.propagate_event(update_type=update_type, event=event, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\aiogram\dispatcher\router.py", line 165, in propagate_event
+    return await observer.wrap_outer_middleware(_wrapped, event=event, data=kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\aiogram\dispatcher\router.py", line 157, in _wrapped
+    return await self._propagate_event(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<4 lines>...
+    )
+    ^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\aiogram\dispatcher\router.py", line 185, in _propagate_event
+    response = await observer.trigger(event, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\aiogram\dispatcher\event\telegram.py", line 126, in trigger
+    return await wrapped_inner(event, kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\venv\Lib\site-packages\aiogram\dispatcher\event\handler.py", line 71, in call
+    return await wrapped()
+                 ~~~~~~~^^
+TypeError: cmd_start() missing 1 required positional argument: 'session'
+
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T09:01:00+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+kamchiliklarini to'g'rla tez
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T09:03:04+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+filterlarni to'g'irlab ishlat
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T09:04:22+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+Bugungi vazifalaringiz:
+
+🔹 ⚙️ Sozlamalar (14:30)
+Holat: pending men bitta vazifa qo'ymayman turli xil vazifalar qo'yaman ularni sozlanmalar ularni har biriga alohida ishlashi kerak mukammallashtirish kerak bu botni
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T09:12:54+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+xa to'g'irla tez botga birinchi start bosganda tilni so'rab olishi kerak inline keyboaaardlardan foydalanish kerak
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T09:14:24+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+keyin vazifalar har kunligi alohida bo'lishi kerak vazifani tugash vaqti kelganda so'rashi  kerak tugatdingmi deya xullas menga ideal eslatma bot kerak xammasi ideal bo'lishi kerak umuman kamchiliogi bo'lmasin nima kerak bo'lsa qo'sh
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T09:16:54+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+xa yana nimalardir qo'shish kerak ideal qilish kerak yana nima qo'shimchalar qo'shsam bo'ladi
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T09:22:46+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+Tasdiqlayman
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T09:26:32+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+botni o'zimning windows linux istalgan serverimda run qilmoqchiman pls help me
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T09:39:11+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+🔔 <b>Vaqti keldi!</b>
+
+Vazifa: Internation Ingliz tilini o'rganish
+Ta'rif: har kuni ertalab uyga vazifalarni 100% qilib tugatish
+
+Bu vazifani tugatdingizmi? Nima qildingiz? nima bu 
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T09:40:27+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+windows linux serverda doimiy ishlab turishi kerak 
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T10:24:45+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+Monitoring qo'shish kerak tahlil qo'shish kerak
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T15:17:37+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+Tasdiqlayman
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T15:18:51+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+Desktop\Terminal\TaskReminderBot> python main.py
+INFO:root:Database tables created.
+Traceback (most recent call last):
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\main.py", line 60, in <module>
+    asyncio.run(main())
+    ~~~~~~~~~~~^^^^^^^^
+  File "C:\Users\AZA\AppData\Local\Python\pythoncore-3.14-64\Lib\asyncio\runners.py", line 204, in run
+    return runner.run(main)
+           ~~~~~~~~~~^^^^^^
+  File "C:\Users\AZA\AppData\Local\Python\pythoncore-3.14-64\Lib\asyncio\runners.py", line 127, in run
+    return self._loop.run_until_complete(task)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "C:\Users\AZA\AppData\Local\Python\pythoncore-3.14-64\Lib\asyncio\base_events.py", line 719, in run_until_complete
+    return future.result()
+           ~~~~~~~~~~~~~^^
+  File "C:\Users\AZA\Desktop\Terminal\TaskReminderBot\main.py", line 48, in main
+    dp.include_router(analytics.router)
+                      ^^^^^^^^^
+NameError: name 'analytics' is not defined
+(venv) PS C:\Users\AZA\Desktop\Terminal\TaskReminderBot>  hecham xatolarsz ishlamadinge
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T16:13:21+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+ikkita bir xil vazifa kiritolmsin
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T16:16:18+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+bilaman sen juuda kuchlisan menga "D:\AZA\browser Yuklanmalar\IDEAL_JADVAL_30_KUN (1).xlsx" ushbu exceldagi vazifalarni biriktirib ber
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T16:17:37+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+qoldirildi tugmasi ham bo'lishi kerak
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T16:22:49+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+rs.default:Running job "check_reminders (trigger: cron[minute='*'], next run at: 2026-06-18 16:20:00 +05)" (scheduled at 2026-06-18 16:19:00+05:00)
+INFO:apscheduler.executors.default:Job "check_reminders (trigger: cron[minute='*'], next run at: 2026-06-18 16:20:00 +05)" executed successfully
+INFO:apscheduler.executors.default:Running job "check_reminders (trigger: cron[minute='*'], next run at: 2026-06-18 16:21:00 +05)" (scheduled at 2026-06-18 16:20:00+05:00)
+INFO:apscheduler.executors.default:Job "check_reminders (trigger: cron[minute='*'], next run at: 2026-06-18 16:21:00 +05)" executed successfully
+INFO:apscheduler.executors.default:Running job "check_reminders (trigger: cron[minute='*'], next run at: 2026-06-18 16:22:00 +05)" (scheduled at 2026-06-18 16:21:00+05:00)
+INFO:apscheduler.executors.default:Job "check_reminders (trigger: cron[minute='*'], next run at: 2026-06-18 16:22:00 +05)" executed successfully
+INFO:apscheduler.executors.default:Running job "check_reminders (trigger: cron[minute='*'], next run at: 2026-06-18 16:23:00 +05)" (scheduled at 2026-06-18 16:22:00+05:00)
+INFO:apscheduler.executors.default:Job "check_reminders (trigger: cron[minute='*'], next run at: 2026-06-18 16:23:00 +05)" executed successfully
+INFO:aiogram.event:Update id=798250072 is handled. Duration 4667 ms by bot id=8088902603
+INFO:apscheduler.executors.default:Running job "check_reminders (trigger: cron[minute='*'], next run at: 2026-06-18 16:24:00 +05)" (scheduled at 2026-06-18 16:23:00+05:00)
+INFO:apscheduler.executors.default:Job "check_reminders (trigger: cron[minute='*'], next run at: 2026-06-18 16:24:00 +05)" executed successfully
+ERROR:aiogram.dispatcher:Failed to fetch updates - TelegramConflictError: Telegram server says - Conflict: terminated by other getUpdates request; make sure that only one bot instance is running
+WARNING:aiogram.dispatcher:Sleep for 1.000000 seconds and try again... (tryings = 0, bot id = 8088902603)
+ERROR:aiogram.dispatcher:Failed to fetch updates - TelegramConflictError: Telegram server says - Conflict: terminated by other getUpdates request; make sure that only one bot instance is running
+WARNING:aiogram.dispatcher:Sleep for 1.315883 seconds and try again... (tryings = 1, bot id = 8088902603)
+INFO:aiogram.dispatcher:Connection established (tryings = 2, bot id = 8088902603)
+INFO:aiogram.dispatcher:Polling stopped
+ERROR:aiogram.dispatcher:Failed to fetch updates - TelegramNetworkError: HTTP Client says - ServerDisconnectedError: Server disconnected
+WARNING:aiogram.dispatcher:Sleep for 1.000000 seconds and try again... (tryings = 0, bot id = 8088902603)
+INFO:aiogram.dispatcher:Polling stopped for bot @task_notebot id=8088902603 - 'TASK NOTE BOT' har minutda tekshirib turibdi buni ham to'g'irlash kerak
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T16:24:27+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+bu har soniyada tekshirib turishi qanchalik to'g'ri uni to'g'irlash kerak
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T16:28:02+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+sen bilan windowsda xech qanday paketlarsiz kompyuter ochib yonganda ham ishlaydigan service yozgndik linux uchun alohida windows uchun alohida service yozib ber doimiy ishlashi uchun
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T16:41:31+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+bot o'chib yonsa o'chishidan oldin yoki yonishidan oldin menga xabar kelishi kerak
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T16:44:52+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+men kompyuterimni o'chirib yoqdim o'chishidan  oldin habar kelmadi lekin
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T16:48:41+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+agar eslatma vaqti kelsa qilayabman qilolmayabman izohlar va boshqalar bilan ideal qilish kerak
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T16:50:31+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+Tasdiqlayman qoldrganda izoh ham kerak 
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-18T16:54:25+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+Continue
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-19T09:21:04+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+kunlik vazifalari kuni tugasa tasdig'ini topmasa uje qilinmaganga o'tishi kerak
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-19T09:46:56+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+Tasdiqlayman
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-19T09:48:47+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+har bir vazifaga keyingi vazifagacha bajarilmasa uni ham to'g'irlash kerak
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-19T09:50:58+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+Tasdiqlayman.
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-19T09:53:07+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+tugmalar ichida xozir boshlayman bor lekin boshladim yoq
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-19T09:54:58+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+xa
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-19T09:55:33+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+Shu bilan birga, agar siz "▶️ Boshladim" tugmasini bossangiz ham, bot sizni to "✅ Ha, tugatdim" tugmasini bosmaguningizcha har 30 daqiqada eslatishda (bezovta qilishda) davom etaveradi.
+
+
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-19T09:56:30+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+Yordamchi xabar: Har 30 daqiqada jahl bilan emas, balki yumshoq qilib "Ishlar qalay ketmoqda? Tugatgan bo'lsangiz belgilab qo'ying" deb yumshoq eslatma yuboradi.
+
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-19T09:56:57+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+qanaqa yaxshilanishlar kiriitish mumkin
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-19T09:58:24+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+davay hammasini qil
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-19T09:59:18+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+tasdiqlaymn
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-19T10:03:45+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+hikvision botga to'liq ishlashi uchun yozgan komp ochib yonganda ham ishlaydigan qilib shunaqa yozib ber
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-19T10:29:25+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+faqat vbsni ozi emas edi
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-19T10:32:24+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+lekin bu ishga tushurolmadi shekillli bot ishlamayabdi buni to'g'rlash kerak
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-19T10:34:53+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+bot ishlamayabdiyu kompyuterni qayta ochirib yoqsam ham
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-21T22:29:55+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+vazifalarni togri kiritib chiqganmisan togrilab chiq
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-21T22:37:27+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+exceldagi hamma vazifalar hammasi kiritilganmi togrimi hisobotla hammasi togrimi
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-21T22:40:22+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+kamchiliklarini koʻrib chiq togʻirla
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-21T22:42:17+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+Sizda hozircha vazifalar yo'q. degan xabar chqdi
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-21T22:46:05+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+ozgarish yoq
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-21T22:53:01+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+bot ishga tushdi habaridan 3 marotaba keldi xatoyingni togirla xaromi
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-21T22:59:14+05:00.
+</ADDITIONAL_METADATA>
+---
+<USER_REQUEST>
+men senga bergan exceldagi.hamma.vazifalarni hammasini togirlab qoshib chiq tupoy
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-06-21T23:00:52+05:00.
+</ADDITIONAL_METADATA>

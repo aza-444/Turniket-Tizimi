@@ -1,0 +1,99 @@
+{% extends 'core/base.html' %}
+
+{% block title %}{{ t.departments_title }} — {{ t.app_title }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2 class="fw-bold text-dark mb-1">{{ t.departments_title }}</h2>
+        <p class="text-muted mb-0">{{ t.departments_subtitle }}</p>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- Yangi bo'lim qo'shish formasi -->
+    <div class="col-lg-4">
+        <div class="card border-0 shadow-sm rounded-3">
+            <div class="card-header bg-white py-3 border-0">
+                <h5 class="fw-bold mb-0 text-dark">
+                    <i class="fa-solid fa-folder-plus text-primary me-2"></i> {{ t.add_department }}
+                </h5>
+            </div>
+            <div class="card-body p-4">
+                <form method="POST" action="{% url 'department_create' %}">
+                    {% csrf_token %}
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold small text-muted">{{ t.department_name }} *</label>
+                        {{ form.name }}
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold shadow-sm">
+                        <i class="fa-solid fa-plus me-1"></i> {{ t.save_department }}
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bo'limlar ro'yxati jadvali -->
+    <div class="col-lg-8">
+        <div class="card border-0 shadow-sm rounded-3">
+            <div class="card-header bg-white py-3 border-0 d-flex justify-content-between align-items-center">
+                <h5 class="fw-bold mb-0 text-dark">
+                    <i class="fa-solid fa-building text-secondary me-2"></i> {{ t.existing_departments }}
+                </h5>
+                <span class="badge bg-light text-muted border">{{ departments|length }}</span>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light small">
+                            <tr>
+                                <th style="width: 50px;">#</th>
+                                <th>{{ t.department_name }}</th>
+                                <th>{{ t.employee_count_col }}</th>
+                                <th class="text-end" style="width: 120px;">{{ t.actions }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for dept in departments %}
+                            <tr>
+                                <td class="text-secondary fw-semibold">{{ forloop.counter }}</td>
+                                <td class="fw-bold text-dark">
+                                    <i class="fa-solid fa-folder me-2 text-primary opacity-75"></i>
+                                    {{ dept.name }}
+                                </td>
+                                <td>
+                                    <span class="badge bg-info bg-opacity-10 text-info fw-bold px-3 py-2 rounded-pill">
+                                        <i class="fa-solid fa-users me-1"></i> {{ dept.employee_count }}
+                                    </span>
+                                </td>
+                                <td class="text-end">
+                                    {% if dept.employee_count == 0 %}
+                                        <form method="POST" action="{% url 'department_delete' pk=dept.id %}" class="delete-form d-inline">
+                                            {% csrf_token %}
+                                            <button type="submit" class="btn btn-sm btn-outline-danger" title="{{ t.delete }}">
+                                                <i class="fa-solid fa-trash me-1"></i> {{ t.delete }}
+                                            </button>
+                                        </form>
+                                    {% else %}
+                                        <button class="btn btn-sm btn-outline-secondary" disabled>
+                                            <i class="fa-solid fa-lock me-1"></i>
+                                        </button>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% empty %}
+                            <tr>
+                                <td colspan="4" class="text-center py-4 text-muted">
+                                    Hozircha bo'limlar mavjud emas
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,98 @@
+ID,Sana (Date),Vaqt (Time),Muhimlik (Priority),Holat (Status),Nomi (Title),Ta'rif (Description),Izoh/Sabab (Comment)
+1384,2026-11-16,06:30,high,pending,Uyg'onish + Nonushta,Uyg'onish va nonushta,Telefon kechasi boshqa xonada edi
+1385,2026-11-16,07:00,high,pending,HTB blok 1 (3 soat) - JavaScript Deobfuscation,HTB nazariya bloki,"1-kun: Intro, Source Code, obfuscation turlari (nazariya)"
+1386,2026-11-16,10:00,high,pending,Tanaffus (15 daqiqa),Tanaffus,"Telefonsiz, suv ich, yur"
+1387,2026-11-16,10:15,high,pending,Kali Linux (1 soat),"Kali: terminal, fayl tizimi navigatsiyasi (cd, ls, find)",Buyruqlarni o'zing Kali'da qayta bajar
+1388,2026-11-16,11:15,high,pending,English (1 soat),English: SOC terminlari: 20 ta so'z + listening,20 ta so'z Anki'ga
+1389,2026-11-16,12:15,high,pending,Tushlik + yo'l,Tushlik va yo'l,
+1390,2026-11-16,13:30,high,pending,Darslar (universitet),Darslar 13:30-17:50,Tanaffusda 15-20 daqiqa Anki
+1391,2026-11-16,14:30,high,pending,Univerda tanaffus: HTB'dan ishla - JavaScript Deobfuscation,Dars orasida HTB eslatmasi,Eslatma: telefondan HTB Academy nazariyasidan 1 bo'lim o'qi
+1392,2026-11-16,15:30,high,pending,Univerda bo'sh vaqt: HTB'dan ishla - JavaScript Deobfuscation,Dars orasida HTB eslatmasi,Eslatma: keyingi bo'limni o'qi yoki oldingi bo'lim konspektini takrorla
+1393,2026-11-16,16:30,high,pending,Univerda tanaffus: HTB'dan ishla - JavaScript Deobfuscation,Dars orasida HTB eslatmasi,"Eslatma: notanish inglizcha so'zlarni Anki'ga yoz, bir bo'lim o'qi"
+1394,2026-11-16,17:30,high,pending,Dars tugashiga 20 daqiqa: HTB'dan ishla - JavaScript Deobfuscation,Dars orasida HTB eslatmasi,Eslatma: bugungi blok 2 uchun nima qolganini belgilab qo'y
+1395,2026-11-16,17:50,high,pending,Yo'l + ovqat + dam + sport,Dam olish va sport,"Ekran yo'q, 1 soat"
+1396,2026-11-16,19:00,high,pending,HTB blok 2 (2.5 soat) - JavaScript Deobfuscation,HTB amaliy blok,"Brauzer DevTools'da kodni ochish, minify/beautify mashqlari"
+1397,2026-11-16,21:30,high,pending,Kunlik xulosa + konspekt,Kun xulosasi,Konspekt 3-4 qator + ertangi vazifa. Bugun JavaScript Deobfuscation
+1398,2026-11-16,22:15,high,pending,English o'qish (15 daqiqa) + dam,English o'qish,Yengil kitob yoki maqola
+1399,2026-11-16,23:00,high,pending,UXLASH (7+ soat) - telefon boshqa xonada,Uxlash,Uyqu 7 soatdan kam bo'lmasin
+1609,2026-11-17,06:30,high,pending,Uyg'onish + Nonushta,"Kunni tetik boshlash, sprintga tayyorgarlik","1-bosqich: SIEM, Loglar va Threat Hunting start!"
+1610,2026-11-17,07:00,high,pending,"Security Monitoring & SIEM Fundamentals (Easy, 9h) — to‘liq tugatish","SIEM arxitekturasi, log turlari, hodisalarni korrelyatsiya qilish, SIEM dashboardlari va monitoring asoslarini to'liq o'rganish.",17-noyabr: 1-qism (9 soat)
+1611,2026-11-17,16:00,high,pending,Tushlik + Qisqa dam olish,Ovqatlanish va aqliy hordiq,Ekrandan uzoqlashish
+1612,2026-11-17,16:30,high,pending,"Windows Event Logs & Finding Evil (Medium, 11h) — dastlabki 6 soat","Event IDlar (4624, 4625, 4688, 4720), Security/System loglar va Sysmon asoslari (Event ID 1, 3, 7, 11).",17-noyabr: 2-qism (6 soat)
+1613,2026-11-17,22:30,high,pending,Kunlik xulosa + konspekt (15 soat yakuni),Bugun o'rganilgan mavzular xulosasi va ertangi reja,Kunlik konspekt
+1614,2026-11-17,23:00,high,pending,UXLASH (7+ soat) - telefon boshqa xonada,Uyqu va to'liq qayta tiklanish,Uyqu 7 soatdan kam bo'lmasin
+1615,2026-11-18,06:30,high,pending,Uyg'onish + Nonushta,Yaxshi nonushta va sprint 2-kuni,18-noyabr start
+1616,2026-11-18,07:00,high,pending,Windows Event Logs & Finding Evil — qolgan 5 soatini tugatish,"Sysmon bilan hujumlarni aniqlash, Event Viewer va PowerShell yordamida chuqur log tahlili, modulni to'liq yakunlash.",18-noyabr: 1-qism (5 soat)
+1617,2026-11-18,12:00,high,pending,Tushlik + Qisqa dam,Tushlik va quvvat yig'ish,30 daqiqa tanaffus
+1618,2026-11-18,12:30,high,pending,"Intro to Threat Hunting & Hunting With Elastic (Medium, 18h) — dastlabki 10 soat","Threat Hunting metodologiyasi, KQL (Kibana Query Language), Kibana vizualizatsiya va Elastic orqali tahdidlarni ovlash.",18-noyabr: 2-qism (10 soat)
+1619,2026-11-18,22:30,high,pending,Kunlik xulosa + konspekt (15 soat yakuni),"Elastic & Sysmon xulosalari, ertangi reja",Kunlik konspekt
+1620,2026-11-18,23:00,high,pending,UXLASH (7+ soat) - telefon boshqa xonada,Uyqu 7 soatdan kam bo'lmasin,Miyani dam oldirish
+1621,2026-11-19,06:30,high,pending,Uyg'onish + Nonushta,Ertalabki nonushta va reja,19-noyabr start
+1622,2026-11-19,07:00,high,pending,Intro to Threat Hunting & Hunting With Elastic — qolgan 8 soatini tugatish,"Elastic Stack yordamida ilg'or hunting senariylari, detection rules va laboratoriya mashqlarini to'liq yakunlash.",19-noyabr: 1-qism (8 soat)
+1623,2026-11-19,15:00,high,pending,Tushlik + Qisqa dam,Tushlik va charchoqni chiqarish,30 daqiqa tanaffus
+1624,2026-11-19,15:30,high,pending,"Understanding Log Sources & Investigating With Splunk (Medium, 18h) — dastlabki 6 soati","SPL (Search Processing Language) sintaksisi, log manbalari, asosiy buyruqlar (stats, eval, table, dedup) bilan tergov boshlash.",19-noyabr: 2-qism (6 soat)
+1625,2026-11-19,21:30,high,pending,Kunlik xulosa + konspekt (14 soat yakuni),Elastic yakuni va Splunk SPL asoslari xulosasi,Kunlik konspekt
+1626,2026-11-19,22:30,high,pending,UXLASH (7+ soat) - telefon boshqa xonada,Dam olish va quvvat yig'ish,Ertaga 12 soatlik Splunk amaliyoti kutmoqda
+1627,2026-11-20,06:30,high,pending,Uyg'onish + Nonushta,"Sprint 4-kuni, 1-bosqich finali",20-noyabr start
+1628,2026-11-20,07:00,high,pending,Understanding Log Sources & Investigating With Splunk — qolgan 12 soatini to‘liq tugatish,"Splunk orqali chuqur tergov, alert va dashboardlar yaratish, assessment laboratoriyasini to'liq yakunlash.",1-bosqich yakuni: 12 soatlik katta Splunk amaliyoti
+1629,2026-11-20,13:00,high,pending,Tushlik + Qisqa dam,Tushlik va qisqa sayr,30 daqiqa
+1630,2026-11-20,21:30,high,pending,"🎉 1-bosqich yakuni: SIEM, Loglar va Threat Hunting to'liq topshirildi!","SIEM, Event Logs, Elastic va Splunk modullari 100% tayyor. 2-bosqich rejasini ko'rib chiqish.",1-bosqich to'liq yakunlandi
+1631,2026-11-20,22:30,high,pending,UXLASH (7+ soat) - telefon boshqa xonada,Dam olish,2-bosqichga tayyorlanish
+1632,2026-11-21,06:30,high,pending,Uyg'onish + Nonushta,2-bosqich start: Tarmoq tahlili va Hujum/Himoya,21-noyabr start
+1633,2026-11-21,07:00,high,pending,"Windows Attacks & Defense (Medium, 20h) — 1-qism: 14 soat","Active Directory arxitekturasi, AD hujumlari: Kerberoasting, AS-REP roasting, DCSync tahlili va mudofaa choralari.",2-bosqich: 14 soatlik AD sprint
+1634,2026-11-21,13:00,high,pending,Tushlik + Qisqa dam,Tushlik va quvvat,Tanaffus
+1635,2026-11-21,21:30,high,pending,Kunlik xulosa + konspekt (14 soat yakuni),Kerberoasting & AS-REP roasting bo'yicha konspekt,Kunlik konspekt
+1636,2026-11-21,22:30,high,pending,UXLASH (7+ soat) - telefon boshqa xonada,Dam olish,Uyqu 7 soat
+1637,2026-11-22,06:30,high,pending,Uyg'onish + Nonushta,Kunni boshlash,22-noyabr start
+1638,2026-11-22,07:00,high,pending,Windows Attacks & Defense — qolgan 6 soatini tugatish,"Lateral movement (Pass-the-Hash, PsExec), privilege escalation va Windows Attacks modulini to'liq yakunlash.",22-noyabr: 1-qism (6 soat)
+1639,2026-11-22,13:00,high,pending,Tushlik + Qisqa dam,Tushlik va dam,Tanaffus
+1640,2026-11-22,13:30,high,pending,"Intro to Network Traffic Analysis (Medium, 20h) — dastlabki 8 soat","Wireshark filtrlari, TCP/IP oqimlari (Follow TCP Stream), DNS/HTTP paketlar tahlili va tarmoq anomaliyalari.",22-noyabr: 2-qism (8 soat)
+1641,2026-11-22,21:30,high,pending,Kunlik xulosa + konspekt (14 soat yakuni),AD mudofaasi va Wireshark asoslari bo'yicha xulosa,Kunlik konspekt
+1642,2026-11-22,22:30,high,pending,UXLASH (7+ soat) - telefon boshqa xonada,Dam olish,Uyqu 7 soat
+1643,2026-11-23,06:30,high,pending,Uyg'onish + Nonushta,Kunni boshlash,23-noyabr start
+1644,2026-11-23,07:00,high,pending,Intro to Network Traffic Analysis — qolgan 12 soatini tugatish,"Tshark va Wireshark bilan murakkab PCAP tahlili, hujum belgilarini aniqlash va modulni to'liq yakunlash.",23-noyabr: 1-qism (12 soat)
+1645,2026-11-23,13:00,high,pending,Tushlik + Qisqa dam,Tushlik,Tanaffus
+1646,2026-11-23,19:30,high,pending,"Intermediate Network Traffic Analysis (Easy, 7h) — dastlabki 3 soat","Shifrlangan trafik (TLS/SSL) va tunnel protokollari (DNS tunneling, ICMP exfiltration) tahlili.",23-noyabr: 2-qism (3 soat)
+1647,2026-11-23,22:30,high,pending,Kunlik xulosa + konspekt (15 soat yakuni),Network Traffic Analysis xulosalari,Kunlik konspekt
+1648,2026-11-23,23:00,high,pending,UXLASH (7+ soat) - telefon boshqa xonada,Dam olish,Uyqu 7 soat
+1649,2026-11-24,06:30,high,pending,Uyg'onish + Nonushta,2-bosqich final kuni,24-noyabr start
+1650,2026-11-24,07:00,high,pending,Intermediate Network Traffic Analysis — qolgan 4 soatini tugatish,"Ilg'or PCAP tergovi, amaliy laboratoriyalar va modulni to'liq yakunlash.",24-noyabr: 1-qism (4 soat)
+1651,2026-11-24,11:00,high,pending,Tanaffus va dam,Qisqa tanaffus,30 daqiqa
+1652,2026-11-24,11:30,high,pending,"Working With IDS/IPS (Medium, 14h) — 11 soatini o‘tish","Snort / Suricata qoidalarini yozish (rule syntax), alert tahlili va tarmoq hujumlarini aniqlash/bloklash.",24-noyabr: 2-qism (11 soat)
+1653,2026-11-24,22:30,high,pending,🎉 2-bosqich yakuni: Tarmoq tahlili va Hujum/Himoya yakunlandi!,"Wireshark, Tshark va IDS/IPS asoslari to'liq o'zlashtirildi. Ertaga 3-bosqich (Forensika va Malware).",2-bosqich yakuni
+1654,2026-11-24,23:00,high,pending,UXLASH (7+ soat) - telefon boshqa xonada,Dam olish,Uyqu 7 soat
+1655,2026-11-25,06:30,high,pending,Uyg'onish + Nonushta,"3-bosqich start: Forensika, Skriptlar va Zararli dasturlar",25-noyabr start
+1656,2026-11-25,07:00,high,pending,Working With IDS/IPS — qolgan 3 soatini tugatish,IDS/IPS amaliy laboratoriyalari va modul assessmentini to'liq yakunlash.,25-noyabr: 1-qism (3 soat)
+1657,2026-11-25,10:00,high,pending,Qisqa tanaffus,30 daqiqa dam,Dam olish
+1658,2026-11-25,10:30,high,pending,"JavaScript Deobfuscation (Easy, 6h) — to‘liq tugatish","SOC uchun tezkor skript tahlili: DevTools, eval/unescape, base64, hex, packer va obfuscated JS kodlarni deobfuskatsiya qilish.",25-noyabr: 2-qism (6 soat)
+1659,2026-11-25,16:30,high,pending,Tushlik + Qisqa dam,Ovqatlanish va dam,30 daqiqa
+1660,2026-11-25,17:00,high,pending,"YARA & Sigma For SOC Analysts (Easy, 10h) — dastlabki 5 soat","YARA rule yozish: strings, condition, hex patterns, regex va yarGen orqali qoida yaratish.",25-noyabr: 3-qism (5 soat)
+1661,2026-11-25,22:00,high,pending,Kunlik xulosa + konspekt (14 soat yakuni),"IDS/IPS, JS Deobfuscation va YARA xulosalari",Kunlik konspekt
+1662,2026-11-25,22:30,high,pending,UXLASH (7+ soat) - telefon boshqa xonada,Dam olish,Uyqu 7 soat
+1663,2026-11-26,06:30,high,pending,Uyg'onish + Nonushta,Kunni boshlash,26-noyabr start
+1664,2026-11-26,07:00,high,pending,YARA & Sigma For SOC Analysts — qolgan 5 soatini tugatish,"Sigma qoidalari yozish, SIEM konvertatsiyasi (sigmac / pySigma) va modulni to'liq yakunlash.",26-noyabr: 1-qism (5 soat)
+1665,2026-11-26,12:00,high,pending,Tushlik + Qisqa dam,Tushlik,30 daqiqa
+1666,2026-11-26,12:30,high,pending,"Introduction to Digital Forensics (Medium, 14h) — dastlabki 9 soat","Xotira (RAM) va disk tahlili, Autopsy, Volatility buyruqlari, Windows artefaktlari (Prefetch, Shimcache, Registry).",26-noyabr: 2-qism (9 soat)
+1667,2026-11-26,21:30,high,pending,Kunlik xulosa + konspekt (14 soat yakuni),Sigma qoidalari va Forensics artefaktlari xulosasi,Kunlik konspekt
+1668,2026-11-26,22:30,high,pending,UXLASH (7+ soat) - telefon boshqa xonada,Dam olish,Uyqu 7 soat
+1669,2026-11-27,06:30,high,pending,Uyg'onish + Nonushta,Kunni boshlash,27-noyabr start
+1670,2026-11-27,07:00,high,pending,Introduction to Digital Forensics — qolgan 5 soatini tugatish,"Forensika amaliy tergovi, timeline tahlili va modulni to'liq yakunlash.",27-noyabr: 1-qism (5 soat)
+1671,2026-11-27,12:00,high,pending,Tushlik + Qisqa dam,Tushlik,30 daqiqa
+1672,2026-11-27,12:30,high,pending,"Introduction to Malware Analysis (Hard, 34h) — dastlabki 10 soat","Eng katta modul boshlandi! Statik tahlil: PE headerlar (CFF Explorer), hashlash, strings, import/export jadvallari, packing.",27-noyabr: 2-qism (10 soat)
+1673,2026-11-27,22:30,high,pending,Kunlik xulosa + konspekt (15 soat yakuni),Forensics yakuni va Malware statik tahlili konspekti,Kunlik konspekt
+1674,2026-11-27,23:00,high,pending,UXLASH (7+ soat) - telefon boshqa xonada,Dam olish,Uyqu 7 soat
+1675,2026-11-28,06:30,high,pending,Uyg'onish + Nonushta,Kunni boshlash,28-noyabr start
+1676,2026-11-28,07:00,high,pending,Introduction to Malware Analysis — 11-dan 24-soatgacha bo‘lgan qism,"Dinamik tahlil, Sandboxing (Any.run, Hybrid Analysis), Procmon, Process Hacker, Regshot, API monitoring va xatti-harakat tahlili.",28-noyabr: Malware dinamik tahlil (14 soat)
+1677,2026-11-28,13:00,high,pending,Tushlik + Qisqa dam,Tushlik,Tanaffus
+1678,2026-11-28,21:30,high,pending,Kunlik xulosa + konspekt (14 soat yakuni),Malware dinamik tahlili natijalari va ertangi yakuniy reja,Kunlik konspekt
+1679,2026-11-28,22:30,high,pending,UXLASH (7+ soat) - telefon boshqa xonada,Dam olish,Uyqu 7 soat
+1680,2026-11-29,06:30,high,pending,Uyg'onish + Nonushta,4-bosqich: Yakuniy bosqich boshlandi,29-noyabr start
+1681,2026-11-29,07:00,high,pending,Introduction to Malware Analysis — qolgan 10 soatini tugatish,"Malware amaliy namunalari, IOC (Indicators of Compromise) yig'ish va 34 soatlik eng og'ir modulni to'liq yakunlash!",29-noyabr: 1-qism (10 soat)
+1682,2026-11-29,17:00,high,pending,Qisqa dam olish,Tanaffus,30 daqiqa
+1683,2026-11-29,17:30,high,pending,"Security Incident Reporting (Easy, 4h) — to‘liq tugatish","Professional insident hisobotini yozish: Executive summary, IoClar, tavsiyalar va mitigatsiyalar. Modulni to'liq tugatish.",29-noyabr: 2-qism (4 soat)
+1684,2026-11-29,21:30,high,pending,Kunlik xulosa + Ertangi 19 soatlik FINAL SPRINTga tayyorgarlik,Malware & Reporting to'liq yakunlandi. Ertaga 05:00 da CDSA Finishi boshlanadi!,Ertangi 19h sprintga ruhiy va jismoniy tayyorlanish
+1685,2026-11-29,22:30,high,pending,UXLASH (Erta yotish) - telefon boshqa xonada,Ertaga 05:00 da turish kerak!,Uyqu va to'liq dam
+1686,2026-11-30,05:00,high,pending,"🔥 Detecting Windows Attacks With Splunk (Medium, 19h) — to‘liq tugatish (FINAL SPRINT)","FINAL SPRINT (19 soat)! Sysmon + Splunk orqali murakkab hujumlarni deteksiya qilish, correlation searches, alerting va CDSA marafonini 100% yakunlash!",30-noyabr: FINAL SPRINT (19 soat uzluksiz g'alaba sari!)
+1687,2026-11-30,12:00,high,pending,Tushlik + Qisqa nafas rostlash,Sprint o'rtasida quvvat to'plash,30 daqiqa
+1688,2026-11-30,18:00,high,pending,Kechki yengil ovqat / Choy,Final cho'qqisiga chiqish oldidan quvvat,Tanaffus
+1689,2026-11-30,23:59,high,pending,🏆 CDSA BOOTCAMP MARAFONI G'ALABASI!,"Barcha 4 ta bosqich, 11 ta murakkab modul va 210 soatlik shafqatsiz o'quv sprinti 100% muvaffaqiyat bilan zabt etildi! Sen buni uddalading!",G'ALABA VA YAKUN!

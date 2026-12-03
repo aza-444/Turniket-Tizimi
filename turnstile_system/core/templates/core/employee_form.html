@@ -1,0 +1,277 @@
+{% extends 'core/base.html' %}
+{% load widget_tweaks %}
+
+{% block title %}{{ title }} - Turniket tizimi{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+  <!-- Sahifa yo'nalishi (Breadcrumb) -->
+  <nav aria-label="breadcrumb" class="mb-3">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a href="{% url 'employee_list' %}" class="text-decoration-none">Xodimlar</a></li>
+      <li class="breadcrumb-item active" aria-current="page">{{ title }}</li>
+    </ol>
+  </nav>
+
+  <div class="row justify-content-center">
+    <div class="col-12 col-lg-10 col-xl-8">
+      <!-- Asosiy xatolik xabarnomasi -->
+      {% if form.errors %}
+        <div class="alert alert-danger alert-dismissible fade show shadow-sm mb-4" role="alert">
+          <div class="d-flex align-items-center">
+            <i class="fa-solid fa-circle-exclamation fs-4 me-2"></i>
+            <div>
+              <strong>Xatolik yuz berdi!</strong> Iltimos, quyidagi maydonlarda ko'rsatilgan xatoliklarni to'g'rilang.
+              {% if form.non_field_errors %}
+                <ul class="mb-0 mt-1 small">
+                  {% for error in form.non_field_errors %}
+                    <li>{{ error }}</li>
+                  {% endfor %}
+                </ul>
+              {% endif %}
+            </div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Yopish"></button>
+        </div>
+      {% endif %}
+
+      <!-- Forma kartochkasi -->
+      <div class="card border-0 shadow-sm">
+        <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center">
+          <h5 class="card-title fw-bold mb-0 text-dark">
+            <i class="fa-solid fa-user-pen text-primary me-2"></i>{{ title }}
+          </h5>
+          {% if employee %}
+            <span class="badge bg-light text-secondary border font-monospace">ID: #{{ employee.id }}</span>
+          {% endif %}
+        </div>
+
+        <div class="card-body p-4">
+          <form method="post" novalidate>
+            {% csrf_token %}
+
+            <!-- 1-qator: tab_number, full_name -->
+            <div class="row g-3 mb-3">
+              <div class="col-md-6">
+                <label for="{{ form.tab_number.id_for_label }}" class="form-label fw-semibold text-secondary small">
+                  <i class="fa-solid fa-hashtag me-1"></i>{{ form.tab_number.label }} <span class="text-danger">*</span>
+                </label>
+                {% if form.tab_number.errors %}
+                  {% render_field form.tab_number class+="is-invalid" %}
+                  <div class="invalid-feedback d-block text-danger small">
+                    {% for error in form.tab_number.errors %}{{ error }}{% endfor %}
+                  </div>
+                {% else %}
+                  {{ form.tab_number }}
+                {% endif %}
+                {% if form.tab_number.help_text %}
+                  <div class="form-text small">{{ form.tab_number.help_text }}</div>
+                {% endif %}
+              </div>
+
+              <div class="col-md-6">
+                <label for="{{ form.full_name.id_for_label }}" class="form-label fw-semibold text-secondary small">
+                  <i class="fa-solid fa-user me-1"></i>{{ form.full_name.label }} <span class="text-danger">*</span>
+                </label>
+                {% if form.full_name.errors %}
+                  {% render_field form.full_name class+="is-invalid" %}
+                  <div class="invalid-feedback d-block text-danger small">
+                    {% for error in form.full_name.errors %}{{ error }}{% endfor %}
+                  </div>
+                {% else %}
+                  {{ form.full_name }}
+                {% endif %}
+                {% if form.full_name.help_text %}
+                  <div class="form-text small">{{ form.full_name.help_text }}</div>
+                {% endif %}
+              </div>
+            </div>
+
+            <!-- 2-qator: department, position -->
+            <div class="row g-3 mb-3">
+              <div class="col-md-6">
+                <label for="{{ form.department.id_for_label }}" class="form-label fw-semibold text-secondary small">
+                  <i class="fa-solid fa-building me-1"></i>{{ form.department.label }}
+                </label>
+                {% if form.department.errors %}
+                  {% render_field form.department class+="is-invalid" %}
+                  <div class="invalid-feedback d-block text-danger small">
+                    {% for error in form.department.errors %}{{ error }}{% endfor %}
+                  </div>
+                {% else %}
+                  {{ form.department }}
+                {% endif %}
+                {% if form.department.help_text %}
+                  <div class="form-text small">{{ form.department.help_text }}</div>
+                {% endif %}
+              </div>
+
+              <div class="col-md-6">
+                <label for="{{ form.position.id_for_label }}" class="form-label fw-semibold text-secondary small">
+                  <i class="fa-solid fa-briefcase me-1"></i>{{ form.position.label }}
+                </label>
+                {% if form.position.errors %}
+                  {% render_field form.position class+="is-invalid" %}
+                  <div class="invalid-feedback d-block text-danger small">
+                    {% for error in form.position.errors %}{{ error }}{% endfor %}
+                  </div>
+                {% else %}
+                  {{ form.position }}
+                {% endif %}
+                {% if form.position.help_text %}
+                  <div class="form-text small">{{ form.position.help_text }}</div>
+                {% endif %}
+              </div>
+            </div>
+
+            <!-- 3-qator: phone, card_uid -->
+            <div class="row g-3 mb-3">
+              <div class="col-md-6">
+                <label for="{{ form.phone.id_for_label }}" class="form-label fw-semibold text-secondary small">
+                  <i class="fa-solid fa-phone me-1"></i>{{ form.phone.label }}
+                </label>
+                {% if form.phone.errors %}
+                  {% render_field form.phone class+="is-invalid" %}
+                  <div class="invalid-feedback d-block text-danger small">
+                    {% for error in form.phone.errors %}{{ error }}{% endfor %}
+                  </div>
+                {% else %}
+                  {{ form.phone }}
+                {% endif %}
+                {% if form.phone.help_text %}
+                  <div class="form-text small">{{ form.phone.help_text }}</div>
+                {% endif %}
+              </div>
+
+              <div class="col-md-6">
+                <label for="{{ form.card_uid.id_for_label }}" class="form-label fw-semibold text-secondary small">
+                  <i class="fa-solid fa-id-card me-1"></i>{{ form.card_uid.label }} <span class="text-danger">*</span>
+                </label>
+                {% if form.card_uid.errors %}
+                  {% render_field form.card_uid class+="is-invalid" %}
+                  <div class="invalid-feedback d-block text-danger small">
+                    {% for error in form.card_uid.errors %}{{ error }}{% endfor %}
+                  </div>
+                {% else %}
+                  {{ form.card_uid }}
+                {% endif %}
+                {% if form.card_uid.help_text %}
+                  <div class="form-text small">{{ form.card_uid.help_text }}</div>
+                {% endif %}
+              </div>
+            </div>
+
+            <!-- Ish jadvali tanlash -->
+            <div class="row g-3 mb-3">
+              <div class="col-md-12">
+                <label for="{{ form.schedule.id_for_label }}" class="form-label fw-semibold text-secondary small">
+                  <i class="fa-solid fa-business-time me-1"></i>{{ form.schedule.label }}
+                </label>
+                {% if form.schedule.errors %}
+                  {% render_field form.schedule class+="is-invalid" %}
+                  <div class="invalid-feedback d-block text-danger small">
+                    {% for error in form.schedule.errors %}{{ error }}{% endfor %}
+                  </div>
+                {% else %}
+                  {{ form.schedule }}
+                {% endif %}
+                <div class="form-text small">Ish jadvali tanlansa, xodimning ish va tushlik vaqtlari avtomatik belgilanadi.</div>
+              </div>
+            </div>
+
+            <!-- Ish vaqti boshlanishi va tugashi -->
+            <div class="row g-3 mb-3">
+              <div class="col-md-6">
+                <label for="{{ form.work_start.id_for_label }}" class="form-label fw-semibold text-secondary small">
+                  <i class="fa-regular fa-clock me-1"></i>{{ form.work_start.label }}
+                </label>
+                {% if form.work_start.errors %}
+                  {% render_field form.work_start class+="is-invalid" %}
+                  <div class="invalid-feedback d-block text-danger small">
+                    {% for error in form.work_start.errors %}{{ error }}{% endfor %}
+                  </div>
+                {% else %}
+                  {{ form.work_start }}
+                {% endif %}
+              </div>
+
+              <div class="col-md-6">
+                <label for="{{ form.work_end.id_for_label }}" class="form-label fw-semibold text-secondary small">
+                  <i class="fa-regular fa-clock me-1"></i>{{ form.work_end.label }}
+                </label>
+                {% if form.work_end.errors %}
+                  {% render_field form.work_end class+="is-invalid" %}
+                  <div class="invalid-feedback d-block text-danger small">
+                    {% for error in form.work_end.errors %}{{ error }}{% endfor %}
+                  </div>
+                {% else %}
+                  {{ form.work_end }}
+                {% endif %}
+              </div>
+            </div>
+
+            <!-- Tushlik vaqti -->
+            <div class="row g-3 mb-3">
+              <div class="col-md-6">
+                <label for="{{ form.lunch_start.id_for_label }}" class="form-label fw-semibold text-secondary small">
+                  <i class="fa-solid fa-utensils text-warning me-1"></i>{{ form.lunch_start.label }}
+                </label>
+                {% if form.lunch_start.errors %}
+                  {% render_field form.lunch_start class+="is-invalid" %}
+                  <div class="invalid-feedback d-block text-danger small">
+                    {% for error in form.lunch_start.errors %}{{ error }}{% endfor %}
+                  </div>
+                {% else %}
+                  {{ form.lunch_start }}
+                {% endif %}
+              </div>
+
+              <div class="col-md-6">
+                <label for="{{ form.lunch_end.id_for_label }}" class="form-label fw-semibold text-secondary small">
+                  <i class="fa-solid fa-utensils text-warning me-1"></i>{{ form.lunch_end.label }}
+                </label>
+                {% if form.lunch_end.errors %}
+                  {% render_field form.lunch_end class+="is-invalid" %}
+                  <div class="invalid-feedback d-block text-danger small">
+                    {% for error in form.lunch_end.errors %}{{ error }}{% endfor %}
+                  </div>
+                {% else %}
+                  {{ form.lunch_end }}
+                {% endif %}
+              </div>
+            </div>
+
+            <!-- 5-qator: is_active checkbox -->
+            <div class="row g-3 mb-4">
+              <div class="col-md-6">
+                <div class="form-check form-switch pt-2">
+                  {% render_field form.is_active class="form-check-input" id=form.is_active.id_for_label %}
+                  <label class="form-check-label fw-semibold" for="{{ form.is_active.id_for_label }}">
+                    {{ form.is_active.label }}
+                  </label>
+                  <div class="form-text small text-muted">Xodim turniket orqali kirish huquqiga ega bo'lishi uchun faol bo'lishi kerak.</div>
+                  {% if form.is_active.errors %}
+                    <div class="text-danger small mt-1">
+                      {% for error in form.is_active.errors %}{{ error }}{% endfor %}
+                    </div>
+                  {% endif %}
+                </div>
+              </div>
+            </div>
+
+            <!-- Amal tugmalari: Saqlash va Bekor qilish -->
+            <div class="d-flex justify-content-end gap-2 pt-3 border-top">
+              <a href="{% url 'employee_list' %}" class="btn btn-outline-secondary px-4">
+                <i class="fa-solid fa-arrow-left me-1"></i> Bekor qilish
+              </a>
+              <button type="submit" class="btn btn-success px-4 shadow-sm">
+                <i class="fa-solid fa-floppy-disk me-1"></i> Saqlash
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,5 @@
+/uz/lists/category/47?menu_id=12 Мажлислар
+/uz/lists/category/8?menu_id=12 Хорижга ташрифлар
+/uz/lists/category/9?menu_id=12 Хорижий делегациялар билан учрашувлар
+/uz/lists/category/5?menu_id=12 Нутқлар
+/uz/lists/category/7?menu_id=12 Табриклар

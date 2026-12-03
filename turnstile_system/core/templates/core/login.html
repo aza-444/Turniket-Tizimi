@@ -1,0 +1,137 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tizimga kirish — Turniket Tizimi</title>
+
+    <!-- Bootstrap 5.3.2 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Font Awesome 6.5.1 CSS -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+    <style>
+        body {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: system-ui, -apple-system, sans-serif;
+            padding: 1.5rem;
+        }
+        .login-card {
+            background: #ffffff;
+            border-radius: 1.25rem;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35);
+            max-width: 460px;
+            width: 100%;
+            overflow: hidden;
+        }
+        .login-header {
+            background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+            padding: 2.5rem 2rem 2rem;
+            color: #ffffff;
+            text-align: center;
+        }
+        .login-body {
+            padding: 2.25rem 2rem;
+        }
+        .form-control:focus {
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.15);
+        }
+        .demo-box {
+            background: #f8fafc;
+            border: 1px dashed #cbd5e1;
+            border-radius: 0.75rem;
+            padding: 1rem;
+            font-size: 0.825rem;
+        }
+        .demo-pill {
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .demo-pill:hover {
+            transform: translateY(-1px);
+        }
+    </style>
+</head>
+<body>
+
+<div class="login-card">
+    <div class="login-header">
+        <div class="rounded-circle bg-primary bg-opacity-25 d-inline-flex align-items-center justify-content-center mb-3" style="width: 64px; height: 64px;">
+            <i class="fa-solid fa-door-open fa-2x text-primary"></i>
+        </div>
+        <h3 class="fw-bold mb-1">Turniket Tizimi</h3>
+        <p class="text-white-50 small mb-0">IVMS-4200 va Xodimlarni Boshqarish Platformasi</p>
+    </div>
+
+    <div class="login-body">
+        {% if messages %}
+            {% for message in messages %}
+            <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %} alert-dismissible fade show small mb-4" role="alert">
+                <i class="fa-solid fa-circle-exclamation me-1"></i> {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+            {% endfor %}
+        {% endif %}
+
+        <form method="POST" action="{% url 'login' %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.GET.next }}">
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold small text-secondary">Foydalanuvchi nomi (Login)</label>
+                <div class="input-group">
+                    <span class="input-group-text bg-light text-muted border-end-0"><i class="fa-solid fa-user"></i></span>
+                    <input type="text" name="username" id="usernameInput" class="form-control border-start-0" placeholder="admin / hr_manager" required autofocus>
+                </div>
+            </div>
+
+            <div class="mb-4">
+                <label class="form-label fw-semibold small text-secondary">Maxfiy parol</label>
+                <div class="input-group">
+                    <span class="input-group-text bg-light text-muted border-end-0"><i class="fa-solid fa-lock"></i></span>
+                    <input type="password" name="password" id="passwordInput" class="form-control border-start-0" placeholder="Parol kiriting" required>
+                </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold shadow-sm mb-3">
+                <i class="fa-solid fa-right-to-bracket me-2"></i> Tizimga kirish
+            </button>
+        </form>
+
+        <!-- Demo hisoblar va rollar ko'rsatkichi -->
+        <div class="demo-box mt-3 text-secondary">
+            <div class="fw-bold mb-2 text-dark"><i class="fa-solid fa-key text-warning me-1"></i> Sinov hisoblari (bosing):</div>
+            <div class="d-flex flex-column gap-1">
+                <div class="demo-pill p-1 px-2 rounded bg-white border d-flex justify-content-between align-items-center" onclick="setCreds('admin', 'admin123')">
+                    <span><strong>admin</strong> / admin123</span>
+                    <span class="badge bg-danger">👑 Administrator</span>
+                </div>
+                <div class="demo-pill p-1 px-2 rounded bg-white border d-flex justify-content-between align-items-center" onclick="setCreds('hr_manager', 'hr123')">
+                    <span><strong>hr_manager</strong> / hr123</span>
+                    <span class="badge bg-primary">📋 Otdel Kadr</span>
+                </div>
+                <div class="demo-pill p-1 px-2 rounded bg-white border d-flex justify-content-between align-items-center" onclick="setCreds('security_guard', 'guard123')">
+                    <span><strong>security_guard</strong> / guard123</span>
+                    <span class="badge bg-dark">🛡️ Xavfsizlik</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+function setCreds(u, p) {
+    document.getElementById('usernameInput').value = u;
+    document.getElementById('passwordInput').value = p;
+    document.getElementById('usernameInput').focus();
+}
+</script>
+</body>
+</html>

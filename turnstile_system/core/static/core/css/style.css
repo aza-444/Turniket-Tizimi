@@ -1,0 +1,334 @@
+/* ─── Layout ──────────────────────────────────── */
+:root {
+    --sidebar-width: 260px;
+    --sidebar-bg: #1e293b;
+    --sidebar-active: #3b82f6;
+    --body-bg: #f1f5f9;
+    --card-shadow: 0 1px 3px rgba(0,0,0,.1);
+}
+
+body {
+    background-color: var(--body-bg);
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+
+/* Sidebar */
+.sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: var(--sidebar-width);
+    height: 100vh;
+    background: var(--sidebar-bg);
+    color: #fff;
+    padding-top: 0;
+    overflow-y: auto;
+    z-index: 1000;
+    transition: all .3s;
+}
+
+.sidebar-brand {
+    padding: 1.25rem 1.5rem;
+    font-size: 1.25rem;
+    font-weight: 700;
+    border-bottom: 1px solid rgba(255,255,255,.1);
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+}
+
+.sidebar-nav {
+    list-style: none;
+    padding: 1rem 0;
+    margin: 0;
+}
+
+.sidebar-nav li {
+    margin: 2px 12px;
+}
+
+.sidebar-nav a {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    padding: .7rem 1rem;
+    color: rgba(255,255,255,.7);
+    text-decoration: none;
+    border-radius: .5rem;
+    transition: all .2s;
+    font-size: .925rem;
+}
+
+.sidebar-nav a:hover {
+    color: #fff;
+    background: rgba(255,255,255,.1);
+}
+
+.sidebar-nav a.active {
+    color: #fff;
+    background: var(--sidebar-active);
+    font-weight: 600;
+}
+
+.sidebar-nav a i {
+    width: 20px;
+    text-align: center;
+}
+
+/* Main content */
+.main-content {
+    margin-left: var(--sidebar-width);
+    padding: 1.5rem 2rem;
+    min-height: 100vh;
+}
+
+/* ─── Cards ───────────────────────────────────── */
+.stat-card {
+    border: none;
+    border-radius: .75rem;
+    color: #fff;
+    padding: 1.25rem 1.5rem;
+    box-shadow: var(--card-shadow);
+    transition: transform .2s, box-shadow .2s;
+}
+
+.stat-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0,0,0,.15);
+}
+
+.stat-card .stat-icon {
+    font-size: 2rem;
+    opacity: .8;
+}
+
+.stat-card .stat-number {
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.stat-card .stat-label {
+    font-size: .85rem;
+    opacity: .9;
+    margin-top: .25rem;
+}
+
+/* ─── Tables ──────────────────────────────────── */
+.table-container {
+    background: #fff;
+    border-radius: .75rem;
+    box-shadow: var(--card-shadow);
+    overflow: hidden;
+}
+
+.table-container .table {
+    margin-bottom: 0;
+}
+
+.table-container .table thead th {
+    background: #f8fafc;
+    border-bottom: 2px solid #e2e8f0;
+    font-weight: 600;
+    font-size: .85rem;
+    text-transform: uppercase;
+    color: #64748b;
+    padding: .75rem 1rem;
+}
+
+.table-container .table tbody td {
+    padding: .75rem 1rem;
+    vertical-align: middle;
+    border-bottom: 1px solid #f1f5f9;
+}
+
+.table-container .table tbody tr:hover {
+    background-color: #f8fafc;
+}
+
+/* ─── Badges ──────────────────────────────────── */
+.badge-kirish {
+    background: #dcfce7;
+    color: #166534;
+    font-weight: 600;
+    padding: .35em .65em;
+}
+
+.badge-chiqish {
+    background: #fee2e2;
+    color: #991b1b;
+    font-weight: 600;
+    padding: .35em .65em;
+}
+
+.badge-active {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.badge-inactive {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+/* ─── Turnstile Scan ──────────────────────────── */
+.scan-card {
+    background: linear-gradient(135deg, #1e293b 0%, #334155 100%);
+    color: #fff;
+    border-radius: 1rem;
+    padding: 2.5rem;
+    text-align: center;
+    box-shadow: 0 4px 20px rgba(0,0,0,.2);
+}
+
+.scan-card input {
+    font-size: 1.5rem;
+    text-align: center;
+    max-width: 400px;
+    margin: 0 auto;
+    border-radius: .75rem;
+    border: 2px solid rgba(255,255,255,.3);
+    background: rgba(255,255,255,.1);
+    color: #fff;
+    padding: .75rem 1.5rem;
+}
+
+.scan-card input::placeholder {
+    color: rgba(255,255,255,.5);
+}
+
+.scan-card input:focus {
+    background: rgba(255,255,255,.15);
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgba(59,130,246,.3);
+    color: #fff;
+}
+
+.scan-result {
+    margin-top: 1.5rem;
+    padding: 1.5rem;
+    border-radius: .75rem;
+    animation: fadeInUp .3s ease;
+}
+
+.scan-result.success {
+    background: rgba(16,185,129,.15);
+    border: 1px solid rgba(16,185,129,.3);
+}
+
+.scan-result.exit {
+    background: rgba(239,68,68,.15);
+    border: 1px solid rgba(239,68,68,.3);
+}
+
+.scan-result.error {
+    background: rgba(239,68,68,.15);
+    border: 1px solid rgba(239,68,68,.3);
+}
+
+.scan-result.warning {
+    background: rgba(245,158,11,.15);
+    border: 1px solid rgba(245,158,11,.3);
+}
+
+@keyframes fadeInUp {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* ─── Filter Bar ──────────────────────────────── */
+.filter-bar {
+    background: #fff;
+    padding: 1rem 1.5rem;
+    border-radius: .75rem;
+    box-shadow: var(--card-shadow);
+    margin-bottom: 1.5rem;
+}
+
+/* ─── Page Header ─────────────────────────────── */
+.page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1.5rem;
+}
+
+.page-header h2 {
+    font-weight: 700;
+    color: #1e293b;
+    margin: 0;
+}
+
+/* ─── Profile Card ────────────────────────────── */
+.profile-card {
+    background: #fff;
+    border-radius: .75rem;
+    padding: 2rem;
+    box-shadow: var(--card-shadow);
+}
+
+.profile-card .profile-name {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: #1e293b;
+}
+
+.profile-card .profile-info {
+    color: #64748b;
+    font-size: .925rem;
+}
+
+/* ─── Attendance Edit ─────────────────────────── */
+.attendance-row {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: .5rem;
+    padding: 1rem;
+    margin-bottom: .5rem;
+    transition: all .2s;
+}
+
+.attendance-row:hover {
+    border-color: #3b82f6;
+    box-shadow: 0 2px 8px rgba(59,130,246,.1);
+}
+
+.attendance-row.manual {
+    border-left: 3px solid #f59e0b;
+}
+
+/* ─── Action buttons ──────────────────────────── */
+.btn-action {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: .375rem;
+    border: none;
+    font-size: .8rem;
+}
+
+/* ─── Print ───────────────────────────────────── */
+@media print {
+    .sidebar, .filter-bar, .btn, .no-print { display: none !important; }
+    .main-content { margin-left: 0 !important; padding: 0 !important; }
+    .table-container { box-shadow: none !important; }
+}
+
+/* ─── Responsive ──────────────────────────────── */
+@media (max-width: 768px) {
+    .sidebar {
+        width: 100%;
+        height: auto;
+        position: relative;
+    }
+    .main-content {
+        margin-left: 0;
+        padding: 1rem;
+    }
+    .stat-card .stat-number {
+        font-size: 1.5rem;
+    }
+}

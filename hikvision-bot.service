@@ -1,0 +1,16 @@
+[Unit]
+Description=Hikvision Terminal Telegram Bot
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/hikvision-bot
+ExecStart=/opt/hikvision-bot/venv/bin/python3 main.py
+Restart=always
+RestartSec=5
+StandardOutput=append:/var/log/hikvision-bot.log
+StandardError=append:/var/log/hikvision-bot.log
+
+[Install]
+WantedBy=multi-user.target

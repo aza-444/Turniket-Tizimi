@@ -1,0 +1,274 @@
+{% extends "core/base.html" %}
+
+{% block title %}{{ t.turnstiles_title }} — {{ t.app_title }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-0">
+
+    <!-- Sahifa sarlavhasi va amallar -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
+        <div>
+            <h2 class="h3 fw-bold text-dark mb-1">
+                <i class="fa-solid fa-server text-primary me-2"></i> {{ t.turnstiles_title }}
+            </h2>
+            <p class="text-muted mb-0">{{ t.turnstiles_subtitle }}</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <!-- Barcha loglarni yuklash -->
+            <form action="{% url 'turnstile_sync_all_logs' %}" method="post" class="d-inline">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-outline-primary shadow-sm" title="{{ t.sync_all_logs }}">
+                    <i class="fa-solid fa-cloud-arrow-down me-1"></i> {{ t.sync_all_logs }}
+                </button>
+            </form>
+
+            {% if request.user.is_superuser or request.user.profile.is_admin %}
+            <a href="{% url 'turnstile_device_create' %}" class="btn btn-primary shadow-sm">
+                <i class="fa-solid fa-plus me-1"></i> {{ t.add_turnstile }}
+            </a>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Metrikalar kartasi -->
+    <div class="row g-3 mb-4">
+        <div class="col-sm-6 col-xl-3">
+            <div class="card border-0 shadow-sm rounded-3 h-100 p-3">
+                <div class="d-flex align-items-center justify-content-between">
+                    <div>
+                        <span class="text-muted small fw-semibold text-uppercase">{{ t.total_turnstiles }}</span>
+                        <h3 class="fw-bold text-dark mb-0 mt-1">{{ total_devices }}</h3>
+                    </div>
+                    <div class="rounded-circle bg-primary bg-opacity-10 p-3 text-primary">
+                        <i class="fa-solid fa-network-wired fa-xl"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-sm-6 col-xl-3">
+            <div class="card border-0 shadow-sm rounded-3 h-100 p-3">
+                <div class="d-flex align-items-center justify-content-between">
+                    <div>
+                        <span class="text-muted small fw-semibold text-uppercase">{{ t.online_connection }}</span>
+                        <h3 class="fw-bold text-success mb-0 mt-1">{{ online_count }} / {{ total_devices }}</h3>
+                    </div>
+                    <div class="rounded-circle bg-success bg-opacity-10 p-3 text-success">
+                        <i class="fa-solid fa-signal fa-xl"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-sm-6 col-xl-3">
+            <div class="card border-0 shadow-sm rounded-3 h-100 p-3">
+                <div class="d-flex align-items-center justify-content-between">
+                    <div>
+                        <span class="text-muted small fw-semibold text-uppercase">{{ t.db_logs }}</span>
+                        <h3 class="fw-bold text-info mb-0 mt-1">{{ total_logs_count }}</h3>
+                    </div>
+                    <div class="rounded-circle bg-info bg-opacity-10 p-3 text-info">
+                        <i class="fa-solid fa-database fa-xl"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-sm-6 col-xl-3">
+            <div class="card border-0 shadow-sm rounded-3 h-100 p-3">
+                <div class="d-flex align-items-center justify-content-between">
+                    <div>
+                        <span class="text-muted small fw-semibold text-uppercase">{{ t.auto_sync_label }}</span>
+                        <h3 class="fw-bold text-primary mb-0 mt-1">{{ t.every_60_sec }}</h3>
+                    </div>
+                    <div class="rounded-circle bg-primary bg-opacity-10 p-3 text-primary">
+                        <i class="fa-solid fa-arrows-rotate fa-spin fa-xl"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Qurilmalar ro'yxati (Kardlar ko'rinishida) -->
+    <div class="row g-4">
+        {% for item in device_statuses %}
+        {% with dev=item.device is_on=item.is_online info=item.info %}
+        <div class="col-12 col-lg-6">
+            <div class="card border-0 shadow-sm rounded-3 h-100 overflow-hidden">
+                <!-- Karta bosh qismi -->
+                <div class="card-header bg-white py-3 px-4 border-bottom d-flex justify-content-between align-items-center">
+                    <div class="d-flex align-items-center gap-2">
+                        {% if is_on %}
+                            <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+                                <i class="fa-solid fa-circle fa-2xs me-1"></i> {{ t.online }}
+                            </span>
+                        {% else %}
+                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">
+                                <i class="fa-solid fa-circle fa-2xs me-1"></i> {{ t.offline }}
+                            </span>
+                        {% endif %}
+
+                        <h5 class="fw-bold mb-0 text-dark">{{ dev.name }}</h5>
+                    </div>
+
+                    <div>
+                        {% if dev.direction == 'KIRISH' %}
+                            <span class="badge bg-primary px-3 py-1 rounded-pill"><i class="fa-solid fa-arrow-right-to-bracket me-1"></i> {{ t.direction_in }}</span>
+                        {% elif dev.direction == 'CHIQISH' %}
+                            <span class="badge bg-warning text-dark px-3 py-1 rounded-pill"><i class="fa-solid fa-arrow-right-from-bracket me-1"></i> {{ t.direction_out }}</span>
+                        {% else %}
+                            <span class="badge bg-secondary px-3 py-1 rounded-pill"><i class="fa-solid fa-arrows-left-right me-1"></i> {{ t.direction_universal }}</span>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- Karta asosiy ma'lumotlari -->
+                <div class="card-body px-4 py-3">
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <small class="text-muted d-block">{{ t.ip_address }} / {{ t.port }}:</small>
+                            <span class="fw-semibold text-dark font-monospace">{{ dev.ip_address }}:{{ dev.port }}</span>
+                        </div>
+                        <div class="col-6">
+                            <small class="text-muted d-block">{{ t.device_model }}:</small>
+                            <span class="fw-semibold text-dark">{{ dev.model_name|default:info.model|default:"Hikvision Terminal" }}</span>
+                        </div>
+                        <div class="col-6">
+                            <small class="text-muted d-block">{{ t.serial_number }}:</small>
+                            <span class="small font-monospace text-muted">{{ dev.serial_number|default:info.serialNumber|default:"—" }}</span>
+                        </div>
+                        <div class="col-6">
+                            <small class="text-muted d-block">{{ t.last_sync }}:</small>
+                            <span class="small text-dark">{{ dev.last_sync_time|date:"d.m.Y H:i:s"|default:"—" }}</span>
+                        </div>
+                        <div class="col-12 mt-2">
+                            <div class="alert alert-light border py-2 px-3 mb-0 small d-flex justify-content-between align-items-center">
+                                <span><i class="fa-solid fa-circle-info text-primary me-1"></i> {{ t.connection_status }}:</span>
+                                <span class="fw-medium {% if is_on %}text-success{% else %}text-danger{% endif %}">{{ item.status_message }}</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <hr class="my-3 text-muted opacity-25">
+
+                    <!-- Masofaviy Boshqaruv (Remote Door Control) -->
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-uppercase text-muted mb-2">
+                            <i class="fa-solid fa-gamepad text-primary me-1"></i> {{ t.remote_control }}:
+                        </label>
+                        <div class="d-flex flex-wrap gap-2">
+                            <!-- Eshikni ochish -->
+                            <form action="{% url 'turnstile_remote_control' dev.id %}" method="post" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="cmd" value="open">
+                                <button type="submit" class="btn btn-success btn-sm px-3 shadow-sm" {% if not is_on %}disabled{% endif %}>
+                                    <i class="fa-solid fa-door-open me-1"></i> {{ t.open_door }}
+                                </button>
+                            </form>
+
+                            <!-- Erkin o'tish (Doimiy ochiq) -->
+                            <form action="{% url 'turnstile_remote_control' dev.id %}" method="post" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="cmd" value="alwaysOpen">
+                                <button type="submit" class="btn btn-outline-warning btn-sm shadow-sm" {% if not is_on %}disabled{% endif %}>
+                                    <i class="fa-solid fa-unlock me-1"></i> {{ t.always_open }}
+                                </button>
+                            </form>
+
+                            <!-- Bloklash (Yopiq) -->
+                            <form action="{% url 'turnstile_remote_control' dev.id %}" method="post" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="cmd" value="alwaysClose">
+                                <button type="submit" class="btn btn-outline-danger btn-sm shadow-sm" {% if not is_on %}disabled{% endif %}>
+                                    <i class="fa-solid fa-lock me-1"></i> {{ t.always_close }}
+                                </button>
+                            </form>
+
+                            <!-- Normal holatga qaytarish -->
+                            <form action="{% url 'turnstile_remote_control' dev.id %}" method="post" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="cmd" value="close">
+                                <button type="submit" class="btn btn-outline-secondary btn-sm shadow-sm" {% if not is_on %}disabled{% endif %}>
+                                    <i class="fa-solid fa-rotate-left me-1"></i> {{ t.normal_state }}
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Sinxronizatsiya va sozlamalar amallari -->
+                    <div>
+                        <label class="form-label small fw-bold text-uppercase text-muted mb-2">
+                            <i class="fa-solid fa-cloud-arrow-down text-info me-1"></i> {{ t.data_download }}:
+                        </label>
+                        <div class="d-flex flex-wrap gap-2">
+                            <!-- Xodimlarni yuklash -->
+                            <form action="{% url 'turnstile_sync_device' dev.id %}" method="post" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="sync_type" value="users">
+                                <button type="submit" class="btn btn-outline-primary btn-sm" {% if not is_on %}disabled{% endif %}>
+                                    <i class="fa-solid fa-users me-1"></i> {{ t.sync_users }}
+                                </button>
+                            </form>
+
+                            <!-- Loglarni yuklash -->
+                            <form action="{% url 'turnstile_sync_device' dev.id %}" method="post" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="sync_type" value="logs">
+                                <button type="submit" class="btn btn-outline-info btn-sm" {% if not is_on %}disabled{% endif %}>
+                                    <i class="fa-solid fa-list-ol me-1"></i> {{ t.sync_logs }}
+                                </button>
+                            </form>
+
+                            <!-- Soatni sinxronlash -->
+                            {% if request.user.is_superuser or request.user.profile.is_admin %}
+                            <form action="{% url 'turnstile_sync_time' dev.id %}" method="post" class="d-inline">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-outline-secondary btn-sm" {% if not is_on %}disabled{% endif %}>
+                                    <i class="fa-solid fa-clock me-1"></i> {{ t.sync_time }}
+                                </button>
+                            </form>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Karta ostki qismi (Tahrirlash va O'chirish) -->
+                {% if request.user.is_superuser or request.user.profile.is_admin %}
+                <div class="card-footer bg-light px-4 py-2 border-top d-flex justify-content-between align-items-center">
+                    <span class="small text-muted">ID: #{{ dev.id }} | {{ t.door_number }}: {{ dev.door_number }}</span>
+                    <div class="d-flex gap-2">
+                        <a href="{% url 'turnstile_device_edit' dev.id %}" class="btn btn-sm btn-light border text-primary">
+                            <i class="fa-solid fa-pen-to-square me-1"></i> {{ t.edit }}
+                        </a>
+                        <form action="{% url 'turnstile_device_delete' dev.id %}" method="post" class="d-inline" onsubmit="return confirm('{{ t.confirm_delete }}');">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-sm btn-light border text-danger">
+                                <i class="fa-solid fa-trash me-1"></i> {{ t.delete }}
+                            </button>
+                        </form>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        {% endwith %}
+        {% empty %}
+        <div class="col-12">
+            <div class="card border-0 shadow-sm rounded-3 p-5 text-center">
+                <i class="fa-solid fa-server fa-3x text-muted mb-3 opacity-50"></i>
+                <h4 class="fw-bold text-dark">Hozircha turniketlar qo'shilmagan</h4>
+                <p class="text-muted">Hikvision turniketini ulash uchun "Yangi turniket qo'shish" tugmasini bosing.</p>
+                {% if request.user.is_superuser or request.user.profile.is_admin %}
+                <div>
+                    <a href="{% url 'turnstile_device_create' %}" class="btn btn-primary px-4">
+                        <i class="fa-solid fa-plus me-1"></i> Turniket qo'shish
+                    </a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+</div>
+{% endblock %}

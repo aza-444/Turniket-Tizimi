@@ -1,0 +1,326 @@
+{% extends 'core/base.html' %}
+
+{% block title %}Turniket simulyatsiyasi va Karta skaneri{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center mb-4">
+    <div class="col-lg-9">
+        <div class="scan-card shadow-lg position-relative overflow-hidden">
+            <div class="mb-3">
+                <span class="badge bg-primary px-3 py-2 text-uppercase letter-spacing-1">
+                    <i class="fa-solid fa-tower-broadcast me-1"></i> Real-time Turniket Terminali
+                </span>
+            </div>
+            <h2 class="fw-bold mb-2 text-white">Xodim kartasini skanerlang</h2>
+            <p class="text-white-50 mb-4">RFID / Barcode / Karta UID kodini kiriting yoki skanerdan o'tkazing</p>
+
+            <form id="scanForm" onsubmit="return handleScan(event)">
+                <div class="d-flex justify-content-center gap-2 mb-2">
+                    <input 
+                        type="text" 
+                        id="cardInput" 
+                        class="form-control form-control-lg text-center font-monospace fw-bold" 
+                        placeholder="Karta UID (masalan: A1B2C3D4)" 
+                        autocomplete="off" 
+                        autofocus
+                        required
+                        style="max-width: 420px; font-size: 1.4rem; letter-spacing: 2px;"
+                    >
+                    <button type="submit" class="btn btn-primary btn-lg px-4 fw-semibold" id="scanBtn">
+                        <i class="fa-solid fa-qrcode me-2"></i> O'tkazish
+                    </button>
+                </div>
+            </form>
+
+            <!-- Natija ekrani (Success / Exit / Error) -->
+            <div id="scanFeedback" class="scan-result d-none">
+                <div id="feedbackContent"></div>
+            </div>
+
+            <!-- Yangi xodimni turniketning o'zidan tezkor qo'shish formasi -->
+            <div id="quickRegisterCard" class="card mt-4 border-0 shadow text-start d-none" style="background: rgba(255, 255, 255, 0.95); color: #1e293b;">
+                <div class="card-header bg-warning bg-opacity-25 py-3 border-0 d-flex justify-content-between align-items-center">
+                    <div>
+                        <h5 class="fw-bold mb-0 text-dark">
+                            <i class="fa-solid fa-user-plus text-warning me-2"></i> Turniketdan yangi xodimni biriktirish
+                        </h5>
+                        <small class="text-muted">Bu karta tizimda topilmadi. Uni darhol yangi xodimga biriktirishingiz mumkin.</small>
+                    </div>
+                    <button type="button" class="btn-close" onclick="closeQuickRegister()"></button>
+                </div>
+                <div class="card-body p-4">
+                    <form id="quickRegisterForm" onsubmit="return handleQuickRegister(event)">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold small text-muted">Karta UID</label>
+                                <input type="text" id="regCardUid" class="form-control font-monospace fw-bold bg-light" readonly>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold small text-muted">Tabel raqami *</label>
+                                <input type="text" id="regTabNumber" class="form-control" placeholder="006" required>
+                            </div>
+                            <div class="col-md-12">
+                                <label class="form-label fw-semibold small text-muted">F.I.O. (To'liq ism) *</label>
+                                <input type="text" id="regFullName" class="form-control" placeholder="Abdullayev Sardor..." required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold small text-muted">Bo'lim</label>
+                                <select id="regDepartment" class="form-select">
+                                    <option value="">— Tanlang —</option>
+                                    {% for dep in departments %}
+                                        <option value="{{ dep.id }}">{{ dep.name }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold small text-muted">Lavozim</label>
+                                <input type="text" id="regPosition" class="form-control" placeholder="Mutaxassis">
+                            </div>
+                            <div class="col-12 text-end mt-4">
+                                <button type="button" class="btn btn-secondary me-2" onclick="closeQuickRegister()">Bekor qilish</button>
+                                <button type="submit" class="btn btn-success px-4 fw-semibold" id="regSubmitBtn">
+                                    <i class="fa-solid fa-check me-2"></i> Ro'yxatdan o'tkazish va Kirish
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Demo uchun tezkor karta sinash tugmalari -->
+            <div class="mt-4 pt-3 border-top border-white border-opacity-10 text-white-50 small">
+                <span class="me-2"><i class="fa-solid fa-lightbulb text-warning me-1"></i> Demo uchun mavjud kartalar:</span>
+                <span class="badge bg-light bg-opacity-25 text-white font-monospace p-2 me-1 cursor-pointer" onclick="fillCard('A1B2C3D4')" role="button">A1B2C3D4 (Alisher K.)</span>
+                <span class="badge bg-light bg-opacity-25 text-white font-monospace p-2 me-1 cursor-pointer" onclick="fillCard('E5F6G7H8')" role="button">E5F6G7H8 (Nilufar R.)</span>
+                <span class="badge bg-light bg-opacity-25 text-white font-monospace p-2 me-1 cursor-pointer" onclick="fillCard('NEW99999')" role="button">NEW99999 (Yangi karta)</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Bugungi turniket o'tishlar jurnali -->
+<div class="card border-0 shadow-sm rounded-3">
+    <div class="card-header bg-white py-3 border-0 d-flex justify-content-between align-items-center">
+        <h5 class="fw-bold mb-0 text-dark"><i class="fa-solid fa-list-ol text-primary me-2"></i> Bugungi skanerlashlar tarixi</h5>
+        <span class="badge bg-light text-muted border">Avtomatik yangilanadi</span>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0" id="scansTable">
+                <thead class="table-light small">
+                    <tr>
+                        <th>Vaqt</th>
+                        <th>Xodim</th>
+                        <th>Tabel №</th>
+                        <th>Bo'lim</th>
+                        <th>Harakat</th>
+                        <th>Boshqaruv</th>
+                    </tr>
+                </thead>
+                <tbody id="scansTableBody">
+                    {% for scan in recent_scans %}
+                    <tr>
+                        <td class="fw-semibold text-secondary font-monospace">{{ scan.timestamp|date:"H:i:s" }}</td>
+                        <td class="fw-bold text-dark">
+                            <a href="{% url 'employee_detail' pk=scan.employee.id %}" class="text-decoration-none text-dark">
+                                {{ scan.employee.full_name }}
+                            </a>
+                        </td>
+                        <td class="font-monospace small">{{ scan.employee.tab_number }}</td>
+                        <td class="text-muted small">{{ scan.employee.department_name }}</td>
+                        <td>
+                            {% if scan.action == 'KIRISH' %}
+                                <span class="badge badge-kirish"><i class="fa-solid fa-arrow-right-to-bracket me-1"></i> Kirish</span>
+                            {% else %}
+                                <span class="badge badge-chiqish"><i class="fa-solid fa-arrow-right-from-bracket me-1"></i> Chiqish</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <a href="{% url 'attendance_edit' pk=scan.employee.id %}?date={{ scan.timestamp|date:'Y-m-d' }}" class="btn btn-sm btn-outline-warning text-dark py-0" title="Vaqtni to'g'irlash">
+                                <i class="fa-solid fa-clock-rotate-left"></i> To'g'irlash
+                            </a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr id="noScansRow">
+                        <td colspan="6" class="text-center py-4 text-muted">
+                            Hozircha hech qanday skanerlash qayd etilmadi
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function fillCard(uid) {
+    const input = document.getElementById('cardInput');
+    input.value = uid;
+    input.focus();
+}
+
+function closeQuickRegister() {
+    document.getElementById('quickRegisterCard').classList.add('d-none');
+    document.getElementById('cardInput').focus();
+}
+
+function handleScan(e) {
+    e.preventDefault();
+    const cardInput = document.getElementById('cardInput');
+    const cardUid = cardInput.value.trim();
+    if (!cardUid) return;
+
+    const feedback = document.getElementById('scanFeedback');
+    const content = document.getElementById('feedbackContent');
+    const quickReg = document.getElementById('quickRegisterCard');
+
+    feedback.className = 'scan-result';
+    content.innerHTML = '<div class="spinner-border text-primary spinner-border-sm me-2"></div> Tekshirilmoqda...';
+    feedback.classList.remove('d-none');
+    quickReg.classList.add('d-none');
+
+    fetch("{% url 'scan_card' %}", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": getCookie('csrftoken')
+        },
+        body: JSON.stringify({ card_uid: cardUid })
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.success) {
+            const isEntry = data.action === 'KIRISH';
+            feedback.className = 'scan-result ' + (isEntry ? 'success' : 'exit');
+            
+            let lateHtml = '';
+            if (data.is_late) {
+                lateHtml = '<div class="badge bg-warning text-dark mt-2 p-2"><i class="fa-solid fa-triangle-exclamation me-1"></i> Diqqat: Ish boshlanish vaqtidan kechikildi!</div>';
+            }
+
+            content.innerHTML = `
+                <div class="d-flex align-items-center justify-content-center gap-3">
+                    <div style="font-size: 2.5rem;">${isEntry ? '🟢' : '🚪'}</div>
+                    <div class="text-start">
+                        <h4 class="fw-bold mb-1">${data.employee.full_name} (${data.employee.tab_number})</h4>
+                        <div class="opacity-90">${data.employee.department} &bull; ${data.employee.position}</div>
+                        <div class="fw-bold fs-5 mt-1">${data.action_label} &bull; ${data.time}</div>
+                        ${lateHtml}
+                    </div>
+                </div>
+            `;
+
+            // Yangi qatorni jadvalga qo'shish
+            addTableRow(data);
+            cardInput.value = '';
+            cardInput.focus();
+        } else {
+            if (data.not_found) {
+                feedback.className = 'scan-result warning';
+                content.innerHTML = `
+                    <div class="text-warning fw-bold mb-2">
+                        <i class="fa-solid fa-circle-question fa-2x d-block mb-1"></i>
+                        ${data.error} (UID: ${data.card_uid})
+                    </div>
+                    <div>Pastdagi formadan yangi xodimni ro'yxatdan o'tkazishingiz mumkin.</div>
+                `;
+                document.getElementById('regCardUid').value = data.card_uid;
+                quickReg.classList.remove('d-none');
+                document.getElementById('regTabNumber').focus();
+            } else {
+                feedback.className = 'scan-result error';
+                content.innerHTML = `
+                    <div class="text-danger fw-bold">
+                        <i class="fa-solid fa-circle-exclamation me-1"></i> ${data.error}
+                    </div>
+                `;
+            }
+        }
+    })
+    .catch(err => {
+        feedback.className = 'scan-result error';
+        content.innerHTML = 'Tarmoq xatosi yuz berdi: ' + err;
+    });
+}
+
+function handleQuickRegister(e) {
+    e.preventDefault();
+    const btn = document.getElementById('regSubmitBtn');
+    btn.disabled = true;
+
+    const payload = {
+        card_uid: document.getElementById('regCardUid').value,
+        tab_number: document.getElementById('regTabNumber').value,
+        full_name: document.getElementById('regFullName').value,
+        department_id: document.getElementById('regDepartment').value || null,
+        position: document.getElementById('regPosition').value
+    };
+
+    fetch("{% url 'quick_register' %}", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": getCookie('csrftoken')
+        },
+        body: JSON.stringify(payload)
+    })
+    .then(r => r.json())
+    .then(data => {
+        btn.disabled = false;
+        if (data.success) {
+            closeQuickRegister();
+            document.getElementById('scanFeedback').className = 'scan-result success';
+            document.getElementById('feedbackContent').innerHTML = `
+                <div class="text-success fw-bold">
+                    <i class="fa-solid fa-circle-check me-1"></i> ${data.message}
+                </div>
+            `;
+            setTimeout(() => {
+                location.reload();
+            }, 1000);
+        } else {
+            alert('Xatolik: ' + data.error);
+        }
+    })
+    .catch(err => {
+        btn.disabled = false;
+        alert('Server xatosi: ' + err);
+    });
+}
+
+function addTableRow(data) {
+    const noRow = document.getElementById('noScansRow');
+    if (noRow) noRow.remove();
+
+    const tbody = document.getElementById('scansTableBody');
+    const tr = document.createElement('tr');
+    tr.className = 'table-success';
+    setTimeout(() => tr.classList.remove('table-success'), 2000);
+
+    const isEntry = data.action === 'KIRISH';
+    const badgeHtml = isEntry 
+        ? '<span class="badge badge-kirish"><i class="fa-solid fa-arrow-right-to-bracket me-1"></i> Kirish</span>'
+        : '<span class="badge badge-chiqish"><i class="fa-solid fa-arrow-right-from-bracket me-1"></i> Chiqish</span>';
+
+    tr.innerHTML = `
+        <td class="fw-semibold text-secondary font-monospace">${data.time}</td>
+        <td class="fw-bold text-dark">
+            <a href="/employees/${data.employee.id}/" class="text-decoration-none text-dark">${data.employee.full_name}</a>
+        </td>
+        <td class="font-monospace small">${data.employee.tab_number}</td>
+        <td class="text-muted small">${data.employee.department}</td>
+        <td>${badgeHtml}</td>
+        <td>
+            <a href="/attendance/${data.employee.id}/edit/" class="btn btn-sm btn-outline-warning text-dark py-0">
+                <i class="fa-solid fa-clock-rotate-left"></i> To'g'irlash
+            </a>
+        </td>
+    `;
+    tbody.insertBefore(tr, tbody.firstChild);
+}
+</script>
+{% endblock %}

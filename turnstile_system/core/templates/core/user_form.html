@@ -1,0 +1,115 @@
+{% extends 'core/base.html' %}
+
+{% block title %}{{ title }} — Turniket tizimi{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <nav aria-label="breadcrumb">
+                    <ol class="breadcrumb mb-1">
+                        <li class="breadcrumb-item"><a href="{% url 'user_list' %}">Foydalanuvchilar</a></li>
+                        <li class="breadcrumb-item active">{{ title }}</li>
+                    </ol>
+                </nav>
+                <h2 class="fw-bold text-dark mb-0">{{ title }}</h2>
+            </div>
+            <div>
+                <a href="{% url 'user_list' %}" class="btn btn-outline-secondary bg-white">
+                    <i class="fa-solid fa-arrow-left me-1"></i> Ro'yxatga qaytish
+                </a>
+            </div>
+        </div>
+
+        <div class="card border-0 shadow-sm rounded-3">
+            <div class="card-header bg-white py-3 border-0">
+                <h5 class="fw-bold mb-0 text-dark">
+                    <i class="fa-solid fa-user-gear text-primary me-2"></i> Foydalanuvchi ma'lumotlari va Huquqlar
+                </h5>
+            </div>
+            <div class="card-body p-4">
+                <form method="POST">
+                    {% csrf_token %}
+
+                    <div class="row g-3">
+                        {% if form.username %}
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small text-secondary">Login (Username) *</label>
+                            {{ form.username }}
+                            {% if form.username.errors %}
+                                <div class="text-danger small mt-1">{{ form.username.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+                        {% else %}
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small text-secondary">Login (Username)</label>
+                            <input type="text" class="form-control bg-light font-monospace fw-bold" value="{{ target_user.username }}" readonly>
+                        </div>
+                        {% endif %}
+
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small text-secondary">F.I.O. (To'liq ism) *</label>
+                            {{ form.first_name }}
+                            {% if form.first_name.errors %}
+                                <div class="text-danger small mt-1">{{ form.first_name.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small text-secondary">Elektron pochta (Email)</label>
+                            {{ form.email }}
+                            {% if form.email.errors %}
+                                <div class="text-danger small mt-1">{{ form.email.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small text-secondary">Tizimdagi Roli *</label>
+                            {{ form.role }}
+                            {% if form.role.errors %}
+                                <div class="text-danger small mt-1">{{ form.role.errors.0 }}</div>
+                            {% endif %}
+                            <div class="form-text small text-muted">
+                                Rol foydalanuvchining tizimdagi barcha ruxsatlarini belgilaydi.
+                            </div>
+                        </div>
+
+                        {% if form.password %}
+                        <div class="col-md-12">
+                            <label class="form-label fw-semibold small text-secondary">Parol *</label>
+                            {{ form.password }}
+                            {% if form.password.errors %}
+                                <div class="text-danger small mt-1">{{ form.password.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+                        {% elif form.new_password %}
+                        <div class="col-md-12">
+                            <label class="form-label fw-semibold small text-secondary">Yangi parol (ixtiyoriy)</label>
+                            {{ form.new_password }}
+                            <div class="form-text small text-muted">Agar parolni o'zgartirmoqchi bo'lmasangiz, bo'sh qoldiring.</div>
+                        </div>
+                        {% endif %}
+
+                        <div class="col-md-12 mt-3">
+                            <div class="form-check form-switch">
+                                {{ form.is_active }}
+                                <label class="form-check-label fw-semibold" for="{{ form.is_active.id_for_label }}">
+                                    Hisob faol (tizimga kirishga ruxsat berish)
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="col-12 text-end mt-4 pt-3 border-top">
+                            <a href="{% url 'user_list' %}" class="btn btn-secondary me-2">Bekor qilish</a>
+                            <button type="submit" class="btn btn-primary px-4 fw-semibold shadow-sm">
+                                <i class="fa-solid fa-check me-2"></i> Saqlash
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
