@@ -39,7 +39,14 @@ Tashkilotlardagi **Hikvision** (`DS-K1T671M`, `DS-K1T331` va boshqa ISAPI) turni
 
 ## 🚀 Tizimni Ishga Tushirish Usullari
 
-### 1-usul: Tayyor Windows `.exe` va Avto-Start O'rnatuvchi (Tavsiya etiladi)
+### 1-usul: To'liq Avtomatik O'rnatuvchi — `INSTALL_ALL.bat` (Toza Windows kompyuter uchun)
+Loyiha ildiz papkasidagi **`INSTALL_ALL.bat`** ni ikki marta bosing:
+- Agar **Python 3.11** o'rnatilmagan bo'lsa, internetdan avtomatik yuklab olib jim rejimda o'rnatadi;
+- `.venv` virtual muhiti va barcha paketlarni (`requirements.txt`) o'zi o'rnatadi;
+- Baza migratsiyasini o'tkazib, **`TurniketTizimi.exe`** va **`TurniketTizimi_Setup.exe`** ni yig'adi;
+- `C:\TurniketTizimi\` ga o'rnatib, **kompyuter yonganda avtomatik ishga tushadigan** Windows `SYSTEM` vazifasini (`TurniketTizimiServer`) yoqadi va brauzerda **`http://127.0.0.1:8008/`** ni ochadi.
+
+### 2-usul: Tayyor Windows `.exe` va Avto-Start O'rnatuvchi (Python va internet shart emas)
 Python o'rnatilmagan kompyuterlarda ham to'liq ishlaydi.
 
 #### `.exe` faylni yig'ish:
