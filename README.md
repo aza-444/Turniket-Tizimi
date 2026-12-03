@@ -27,18 +27,22 @@
 - **Ikki Tilli Interfeys (`UZ` / `RU`):** Barcha menyu, hisobotlar va jadvallar bir bosishda O'zbekcha va Ruschaga o'tadi.
 - **Rollar (RBAC):** `Administrator`, `Kadrlar bo'limi (HR)`, `Xavfsizlik / Operator`, `Kuzatuvchi`.
 
-### Tezkor Ishga Tushirish
+### Tezkor Ishga Tushirish (Oddiy foydalanuvchi uchun 1 ta tugma!)
 
-#### 1) Yagona Avtomatik O'rnatish — **`INSTALL_ALL.bat`** (Toza Windows kompyuter uchun, Python shart emas!)
+#### 1) Tayyor `TurniketTizimi_Setup.exe` orqali (Hech qanday bilim va Python shart emas!)
+1. [**Releases sahifasidan**](https://github.com/aza-444/Turniket-Tizimi/releases/latest) **`TurniketTizimi_Setup.exe`** faylini yuklab oling (yoki `turnstile_system/dist/TurniketTizimi_Setup.exe`).
+2. Faylni **ikki marta bosing** va Windows ruxsat oynasida **Yes** bosing — bo'ldi!
+3. U o'zi avtomatik:
+   - Python 3.11 va barcha kutubxonalarni ichidan tayyor holda `C:\TurniketTizimi\` ga o'rnatadi;
+   - **Kompyuter o'chib yonganda** ham avtomatik ishga tushadigan Windows xizmatini (`TurniketTizimiServer`) yoqadi;
+   - Firewall portini (`8008`) ochadi, Ish stoliga yorliq chiqaradi va **`http://127.0.0.1:8008/`** ni brauzerda ochadi.
+
+#### 2) Kod ZIP dan o'rnatish — **`INSTALL_ALL.bat`** (Toza Windows kompyuterda Python'ni ham o'zi yuklaydi)
 GitHub dan yuklab olingan papkada **`INSTALL_ALL.bat`** faylini ikki marta bosing — u o'zi avtomatik ravishda:
 1. Agar kompyuterda **Python 3.11** yo'q bo'lsa, internetdan o'zi yuklab olib jim rejimda o'rnatadi;
 2. Virtual muhit (`.venv`) va **barcha paketlarni** (`Django`, `waitress`, `whitenoise`, `requests`, `pyinstaller`) o'rnatadi;
 3. Ma'lumotlar bazasi migratsiyasini bajaradi va mustaqil **`TurniketTizimi.exe`** / **`TurniketTizimi_Setup.exe`** ni yig'adi;
-4. `C:\TurniketTizimi\` ga o'rnatib, **kompyuter yonganda avtomatik ishga tushadigan** Windows `SYSTEM` vazifasini (`TurniketTizimiServer`) yoqadi, `8008`-portni ochadi va **`http://127.0.0.1:8008/`** ni brauzerda ochadi.
-
-#### 2) Tayyor `TurniketTizimi_Setup.exe` orqali (Python va internet shart emas)
-1. `turnstile_system/dist/TurniketTizimi_Setup.exe` ni ishga tushiring (yoki `TurniketTizimi.exe --install`).
-2. Dastur `C:\TurniketTizimi\` ga o'rnatiladi (Python 3.11 va barcha paketlar `.exe` ichiga joylangan), Windows avto-starti (`TurniketTizimiServer`) yoqiladi va **`http://127.0.0.1:8008/`** ochiladi.
+4. `C:\TurniketTizimi\` ga o'rnatib, **kompyuter yonganda avtomatik ishga tushadigan** Windows `SYSTEM` vazifasini (`TurniketTizimiServer`) yoqadi va **`http://127.0.0.1:8008/`** ni brauzerda ochadi.
 
 #### 3) Qo'lda Python orqali ishga tushirish (Development / Server)
 ```powershell

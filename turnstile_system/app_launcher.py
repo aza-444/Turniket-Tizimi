@@ -142,23 +142,36 @@ def create_desktop_shortcut():
 def install_service(logger: logging.Logger, silent: bool = False):
     """Tizimni C:\\TurniketTizimi ga o'rnatib, Windows yonganda avto-start xizmatini sozlaydi."""
     if not is_admin() and IS_FROZEN:
-        # Administrator huquqi bilan qayta ishga tushirish
-        args = " ".join(sys.argv[1:])
-        ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, args, None, 1)
+        # Administrator huquqi bilan qayta ishga tushirish va tugashini kutish (IExpress temp papkasini o'chirib yubormasligi uchun)
+        args_list = " ".join(sys.argv[1:])
+        subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                f'Start-Process -FilePath "{sys.executable}" -ArgumentList "{args_list}" -Verb RunAs -Wait',
+            ],
+            capture_output=True,
+        )
         return
 
     INSTALL_DIR.mkdir(parents=True, exist_ok=True)
     target_exe = INSTALL_DIR / "TurniketTizimi.exe"
 
-    # Oldin ishlayotgan eski jarayonni to'xtatish
-    subprocess.run(
-        ["powershell", "-NoProfile", "-Command", f"Stop-ScheduledTask -TaskName '{TASK_NAME}' -ErrorAction SilentlyContinue"],
-        capture_output=True,
-    )
+    # Oldin ishlayotgan eski jarayonni to'xtatish (o'z PID imizdan tashqari)
+    my_pid = os.getpid()
+    stop_ps = f"""
+Stop-ScheduledTask -TaskName "{TASK_NAME}" -ErrorAction SilentlyContinue
+Get-Process -Name "TurniketTizimi" -ErrorAction SilentlyContinue | Where-Object {{ $_.Id -ne {my_pid} }} | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-NetTCPConnection -LocalPort {PORT} -State Listen -ErrorAction SilentlyContinue | ForEach-Object {{
+    if ($_.OwningProcess -ne {my_pid}) {{ Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }}
+}}
+"""
+    subprocess.run(["powershell", "-NoProfile", "-Command", stop_ps], capture_output=True)
+
     if IS_FROZEN:
         current_exe = Path(sys.executable).resolve()
         if current_exe != target_exe.resolve():
-            subprocess.run(["taskkill", "/F", "/IM", "TurniketTizimi.exe"], capture_output=True)
             time.sleep(0.8)
             shutil.copy2(current_exe, target_exe)
 

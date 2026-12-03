@@ -1,0 +1,53 @@
+name: Build TurniketTizimi Windows Installer
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        working-directory: turnstile_system
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run unit tests
+        working-directory: turnstile_system
+        run: python manage.py test core
+
+      - name: Build TurniketTizimi.exe and TurniketTizimi_Setup.exe
+        working-directory: turnstile_system
+        run: python build_exe.py
+
+      - name: Publish Release with Setup.exe
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0-latest
+          name: Turniket Tizimi (Windows 1-Click Installer)
+          body: |
+            ### Tizimni 1 bosishda o'rnatish (Python shart emas!)
+            1. Pastdan **`TurniketTizimi_Setup.exe`** faylini yuklab oling.
+            2. Ikki marta bosing va **"Yes"** tugmasini tasdiqlang.
+            3. O'rnatuvchi hammasini (Python muhiti, barcha kutubxonalar, ma'lumotlar bazasi, Windows yonganda avtomatik ishga tushadigan xizmat va 8008-port) o'zi avtomatik sozlaydi hamda **`http://127.0.0.1:8008/`** ni ochadi.
+          files: |
+            turnstile_system/dist/TurniketTizimi_Setup.exe
+            turnstile_system/dist/TurniketTizimi.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
