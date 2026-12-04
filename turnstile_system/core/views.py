@@ -1259,7 +1259,8 @@ def turnstile_device_create(request):
                 dev.model_name = info.get("model", "")
                 dev.serial_number = info.get("serialNumber", "")
                 dev.save()
-                messages.success(request, f"«{dev.name}» muvaffaqiyatli qo'shildi va aloqa o'rnatildi!")
+                start_historical_backfill_async(days_back=60, device_id=dev.id)
+                messages.success(request, f"«{dev.name}» muvaffaqiyatli qo'shildi, aloqa o'rnatildi va 60 kunlik loglar orqa fonda yuklanmoqda!")
             else:
                 messages.warning(request, f"«{dev.name}» qo'shildi, lekin qurilma bilan aloqa yo'q: {msg}")
             return redirect("turnstile_device_list")
@@ -1290,7 +1291,11 @@ def turnstile_device_edit(request, pk):
                 dev.serial_number = info["serialNumber"]
             dev.save()
             if is_ok:
-                messages.success(request, f"«{dev.name}» sozlamalari yangilandi va aloqa o'rnatildi!")
+                if not AccessLog.objects.filter(device=dev, timestamp__lt=timezone.now() - timedelta(days=7)).exists():
+                    start_historical_backfill_async(days_back=60, device_id=dev.id)
+                    messages.success(request, f"«{dev.name}» sozlamalari yangilandi, aloqa o'rnatildi va 60 kunlik loglar orqa fonda yuklanmoqda!")
+                else:
+                    messages.success(request, f"«{dev.name}» sozlamalari yangilandi va aloqa o'rnatildi!")
             else:
                 messages.warning(request, f"«{dev.name}» saqlandi, lekin aloqa yo'q: {msg}")
             return redirect("turnstile_device_list")

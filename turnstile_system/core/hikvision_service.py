@@ -1031,7 +1031,7 @@ def start_background_auto_sync(interval_seconds: int = 60):
         )
         cycle = 0
         offline_ips = set()
-        initial_backfill_checked = False
+        backfilled_device_ids = set()
 
         while _auto_sync_running:
             cycle += 1
@@ -1039,18 +1039,26 @@ def start_background_auto_sync(interval_seconds: int = 60):
             try:
                 close_old_connections()
 
-                # Birinchi siklda bazada eski tarix (kamida 7 kundan oldingi loglar) yo'qligini tekshiramiz;
-                # agar yo'q bo'lsa, avtomatik 60 kunlik barcha turniket loglarini orqa fonda yuklaymiz!
-                if not initial_backfill_checked:
-                    initial_backfill_checked = True
-                    try:
+                # Har bir faol (parolli) turniket uchun bazada 7 kundan eski tarix yo'q bo'lsa,
+                # avtomatik 60 kunlik barcha turniket loglarini orqa fonda yuklaymiz!
+                try:
+                    if not _backfill_status["running"]:
                         cutoff = timezone.now() - timedelta(days=7)
-                        has_old_logs = AccessLog.objects.filter(timestamp__lt=cutoff).exists()
-                        if not has_old_logs and TurnstileDevice.objects.filter(is_active=True).exclude(password="").exists():
-                            logger.info("[AVTO-SINXRONIZATSIYA] Bazada eski loglar topilmadi — 60 kunlik avtomatik yuklash boshlanmoqda...")
-                            start_historical_backfill_async(days_back=60)
-                    except Exception as bf_exc:
-                        logger.debug("Auto backfill tekshiruvida xato: %s", bf_exc)
+                        for dev in TurnstileDevice.objects.filter(is_active=True).exclude(password=""):
+                            if dev.id in backfilled_device_ids:
+                                continue
+                            has_old = AccessLog.objects.filter(device=dev, timestamp__lt=cutoff).exists()
+                            backfilled_device_ids.add(dev.id)
+                            if not has_old:
+                                logger.info(
+                                    "[AVTO-SINXRONIZATSIYA] %s (%s) uchun eski loglar topilmadi — 60 kunlik avtomatik yuklash boshlanmoqda...",
+                                    dev.name,
+                                    dev.ip_address,
+                                )
+                                start_historical_backfill_async(days_back=60, device_id=dev.id)
+                                break
+                except Exception as bf_exc:
+                    logger.debug("Auto backfill tekshiruvida xato: %s", bf_exc)
 
                 # Tarmoq uzilib qayta ulangan qurilmalarni aniqlash
                 emp_res = None
