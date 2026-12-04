@@ -68,6 +68,7 @@ def build_pyinstaller_exe():
         "core.migrations.0004_workschedule_employee_lunch_end_employee_lunch_start_and_more",
         "core.migrations.0005_alter_turnstiledevice_password",
         "core.migrations.0006_telegrambotsettings",
+        "core.migrations.0007_telegrambotsettings_send_photo",
         "openpyxl",
         "reportlab",
         "reportlab.graphics.barcode",

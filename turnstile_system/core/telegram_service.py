@@ -1,13 +1,14 @@
 """
 Turniket kirish/chiqish hodisalarini Telegram Bot orqali yuborish servisi.
 Telegram Bot API (HTTP requests) orqali ishlaydi — Waitress / Django / PyInstaller .exe
-muhitida hech qanday qo'shimcha bog'liqliksiz va bloklamasdan orqa fonda xabar yuboradi.
+muhitida hech qanday qo'shimcha bog'liqliksiz va bloklamasdan orqa fonda rasm + matn yuboradi.
 """
 
 import html
 import logging
+import sys
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime, time as dt_time, timedelta
 from typing import Dict, Iterable, List, Optional, Tuple
 
 import requests
@@ -21,15 +22,23 @@ logger = logging.getLogger(__name__)
 MAX_EVENT_AGE_MINUTES = 15
 
 
-def _telegram_api_request(token: str, method: str, payload: Optional[dict] = None, timeout: int = 8) -> Tuple[bool, dict, str]:
-    """Telegram Bot API ga so'rov yuboradi."""
+def _telegram_api_request(
+    token: str,
+    method: str,
+    payload: Optional[dict] = None,
+    files: Optional[dict] = None,
+    timeout: int = 10,
+) -> Tuple[bool, dict, str]:
+    """Telegram Bot API ga so'rov yuboradi (JSON yoki multipart/form-data)."""
     clean_token = (token or "").strip()
     if not clean_token:
         return False, {}, "Bot token kiritilmagan"
 
     url = f"https://api.telegram.org/bot{clean_token}/{method}"
     try:
-        if payload is not None:
+        if files is not None:
+            res = requests.post(url, data=payload or {}, files=files, timeout=timeout)
+        elif payload is not None:
             res = requests.post(url, json=payload, timeout=timeout)
         else:
             res = requests.get(url, timeout=timeout)
@@ -42,6 +51,39 @@ def _telegram_api_request(token: str, method: str, payload: Optional[dict] = Non
         return False, {}, "Telegram serveriga ulanish vaqti tugadi (Timeout)"
     except Exception as exc:
         return False, {}, f"Tarmoq xatosi: {exc}"
+
+
+def _is_first_entry_of_day(log: AccessLog) -> bool:
+    """Berilgan KIRISH yozuvi xodimning shu kundagi birinchi kirishi ekanligini tekshiradi."""
+    if log.action != "KIRISH":
+        return False
+    local_ts = timezone.localtime(log.timestamp)
+    tz = timezone.get_current_timezone()
+    day_start = timezone.make_aware(datetime.combine(local_ts.date(), dt_time.min), tz)
+    return not AccessLog.objects.filter(
+        employee_id=log.employee_id,
+        action="KIRISH",
+        timestamp__gte=day_start,
+        timestamp__lt=log.timestamp,
+    ).exists()
+
+
+def _get_late_minutes_if_applicable(log: AccessLog) -> int:
+    """Faqat kunning birinchi KIRISH yozuvi uchun kechikish daqiqasini qaytaradi (aks holda 0)."""
+    if log.action != "KIRISH" or not _is_first_entry_of_day(log):
+        return 0
+    local_ts = timezone.localtime(log.timestamp)
+    emp = log.employee
+    ws = emp.effective_work_start
+    tol = emp.effective_late_tolerance
+    threshold = (datetime.combine(local_ts.date(), ws) + timedelta(minutes=tol)).time()
+    if threshold < local_ts.time() < dt_time(14, 0):
+        diff_sec = (
+            datetime.combine(local_ts.date(), local_ts.time())
+            - datetime.combine(local_ts.date(), ws)
+        ).total_seconds()
+        return max(0, int(diff_sec // 60))
+    return 0
 
 
 def _format_access_log_message(log: AccessLog, cfg: TelegramBotSettings) -> str:
@@ -73,14 +115,10 @@ def _format_access_log_message(log: AccessLog, cfg: TelegramBotSettings) -> str:
         elif log.note:
             lines.append(f"🚪 <b>Manba:</b> {html.escape(log.note)}")
 
-    # Kechikish tekshiruvi (faqat KIRISH uchun)
-    if log.action == "KIRISH":
-        ws = emp.effective_work_start
-        tol = emp.effective_late_tolerance
-        threshold = (datetime.combine(local_ts.date(), ws) + timedelta(minutes=tol)).time()
-        if threshold < local_ts.time() < datetime.strptime("14:00", "%H:%M").time():
-            late_min = int((datetime.combine(local_ts.date(), local_ts.time()) - datetime.combine(local_ts.date(), ws)).total_seconds() // 60)
-            lines.append(f"⏰ <b>Holat:</b> ⚠️ Kechikish (+{late_min} daqiqa)")
+    # Kechikish faqat kunning BIRINCHI kirishida tekshiriladi
+    late_min = _get_late_minutes_if_applicable(log)
+    if late_min > 0:
+        lines.append(f"⏰ <b>Holat:</b> ⚠️ Kechikish (+{late_min} daqiqa)")
 
     lines.append(f"🕒 <b>Vaqt:</b> <code>{time_str}</code>")
     return "\n".join(lines)
@@ -108,21 +146,35 @@ def _should_notify(log: AccessLog, cfg: TelegramBotSettings, enforce_recency: bo
 
     # Faqat kechikkanlarni yuborish rejimi
     if cfg.notify_late_only:
-        if log.action != "KIRISH":
-            return False
-        local_ts = timezone.localtime(log.timestamp)
-        ws = log.employee.effective_work_start
-        tol = log.employee.effective_late_tolerance
-        threshold = (datetime.combine(local_ts.date(), ws) + timedelta(minutes=tol)).time()
-        if not (threshold < local_ts.time() < datetime.strptime("14:00", "%H:%M").time()):
+        if _get_late_minutes_if_applicable(log) <= 0:
             return False
 
     return True
 
 
-def _dispatch_logs_sync(log_ids: List[int], enforce_recency: bool = True):
-    """Background thread ichida loglarni Telegram chatlariga yuboradi."""
+def _resolve_log_photo(log: AccessLog, picture_url: str = "") -> Optional[bytes]:
+    """Avval turniket kamerasidan jonli o'tish rasmini, bo'lmasa xodim profil rasmini oladi."""
+    try:
+        from .hikvision_service import fetch_event_photo_from_device, fetch_employee_face_photo
+        if picture_url and log.device:
+            photo = fetch_event_photo_from_device(log.device, picture_url)
+            if photo:
+                return photo
+        return fetch_employee_face_photo(log.employee.tab_number, preferred_device=log.device)
+    except Exception as exc:
+        logger.debug("[TELEGRAM] Rasm olishda xato: %s", exc)
+        return None
+
+
+def _dispatch_logs_sync(
+    log_ids: List[int],
+    enforce_recency: bool = True,
+    picture_urls: Optional[Dict[int, str]] = None,
+):
+    """Background thread ichida loglarni Telegram chatlariga (rasm bilan) yuboradi."""
     from django.db import close_old_connections
+
+    pic_map = picture_urls or {}
 
     try:
         close_old_connections()
@@ -146,17 +198,33 @@ def _dispatch_logs_sync(log_ids: List[int], enforce_recency: bool = True):
             if not _should_notify(log, cfg, enforce_recency=enforce_recency):
                 continue
             text = _format_access_log_message(log, cfg)
+            photo_bytes = _resolve_log_photo(log, pic_map.get(log.id, "")) if getattr(cfg, "send_photo", True) else None
+
             for cid in chat_ids:
-                ok, _, err = _telegram_api_request(
-                    cfg.bot_token,
-                    "sendMessage",
-                    payload={
-                        "chat_id": cid,
-                        "text": text,
-                        "parse_mode": "HTML",
-                        "disable_web_page_preview": True,
-                    },
-                )
+                ok = False
+                err = ""
+                if photo_bytes:
+                    ok, _, err = _telegram_api_request(
+                        cfg.bot_token,
+                        "sendPhoto",
+                        payload={
+                            "chat_id": cid,
+                            "caption": text,
+                            "parse_mode": "HTML",
+                        },
+                        files={"photo": ("turnstile.jpg", photo_bytes, "image/jpeg")},
+                    )
+                if not ok:
+                    ok, _, err = _telegram_api_request(
+                        cfg.bot_token,
+                        "sendMessage",
+                        payload={
+                            "chat_id": cid,
+                            "text": text,
+                            "parse_mode": "HTML",
+                            "disable_web_page_preview": True,
+                        },
+                    )
                 if ok:
                     sent_count += 1
                 else:
@@ -181,9 +249,12 @@ def _dispatch_logs_sync(log_ids: List[int], enforce_recency: bool = True):
             pass
 
 
-def notify_access_logs_async(logs: Iterable[AccessLog], enforce_recency: bool = True):
+def notify_access_logs_async(
+    logs: Iterable[AccessLog],
+    enforce_recency: bool = True,
+    picture_urls: Optional[Dict[int, str]] = None,
+):
     """Yangi AccessLog yozuvlarini bloklamasdan orqa fonda Telegram botga yuboradi."""
-    import sys
     if "test" in sys.argv:
         return
     log_ids = [l.id for l in logs if getattr(l, "id", None)]
@@ -196,7 +267,7 @@ def notify_access_logs_async(logs: Iterable[AccessLog], enforce_recency: bool = 
         return
     threading.Thread(
         target=_dispatch_logs_sync,
-        args=(log_ids, enforce_recency),
+        args=(log_ids, enforce_recency, picture_urls or {}),
         daemon=True,
         name="TelegramNotifyThread",
     ).start()

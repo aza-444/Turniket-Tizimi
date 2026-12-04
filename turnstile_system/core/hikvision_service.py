@@ -440,27 +440,27 @@ def sync_employees_from_turnstiles(device_id: Optional[int] = None, respect_cool
 def fetch_logs_from_turnstile(
     device: TurnstileDevice,
     days_back: Optional[int] = None,
-    max_records: int = 5000,
+    max_records: int = 50000,
 ) -> Dict:
     """
     Turniket xotirasidagi o'tish loglarini (AcsEvent) yuklab,
     AccessLog jadvaliga tezkor saqlash.
     days_back ko'rsatilmasa, avtomatik ravishda so'nggi yuklangan log vaqtidan
-    boshlab (inkremental) yuklaydi. Bu yuklashni 1 soniyadan kam vaqtda yakunlaydi.
+    boshlab (inkremental) yuklaydi. Agar baza bo'sh bo'lsa, oxirgi 60 kunlik tarixni yuklaydi.
     """
     url = f"{_device_base_url(device.ip_address, device.port)}/ISAPI/AccessControl/AcsEvent?format=json"
 
     now_local = timezone.localtime(timezone.now())
     if days_back is not None:
-        start_dt = now_local - timedelta(days=days_back)
+        start_dt = (now_local - timedelta(days=days_back)).replace(hour=0, minute=0, second=0, microsecond=0)
     else:
         # Inkremental rejim: shu qurilmadagi oxirgi yozuvdan 5 daqiqa oldingi vaqtdan boshlash
         latest_log = AccessLog.objects.filter(device=device).order_by("-timestamp").first()
         if latest_log and latest_log.timestamp:
             start_dt = timezone.localtime(latest_log.timestamp) - timedelta(minutes=5)
         else:
-            # Agar umuman log bo'lmasa, so'nggi 2 kun boshidan
-            start_dt = (now_local - timedelta(days=2)).replace(hour=0, minute=0, second=0, microsecond=0)
+            # Agar umuman log bo'lmasa, oxirgi 60 kunlik barcha tarixni yuklash
+            start_dt = (now_local - timedelta(days=60)).replace(hour=0, minute=0, second=0, microsecond=0)
 
     end_dt = (now_local + timedelta(days=1)).replace(hour=23, minute=59, second=59, microsecond=0)
     start_str = start_dt.isoformat(timespec="seconds")
@@ -544,6 +544,7 @@ def fetch_logs_from_turnstile(
 
                 result["found"] += len(info_list)
                 new_logs_to_create = []
+                new_log_pic_urls = []
 
                 for item in info_list:
                     emp_no_raw = item.get("employeeNoString") or item.get("employeeNo") or item.get("cardNo")
@@ -617,6 +618,7 @@ def fetch_logs_from_turnstile(
                                 note=f"{device.name} ({device.ip_address})",
                             )
                         )
+                        new_log_pic_urls.append(str(item.get("pictureURL") or "").strip())
                         result["saved"] += 1
                     else:
                         result["skipped"] += 1
@@ -625,7 +627,12 @@ def fetch_logs_from_turnstile(
                     created_logs = AccessLog.objects.bulk_create(new_logs_to_create)
                     try:
                         from .telegram_service import notify_access_logs_async
-                        notify_access_logs_async(created_logs, enforce_recency=True)
+                        pic_map = {
+                            log.id: purl
+                            for log, purl in zip(created_logs, new_log_pic_urls)
+                            if getattr(log, "id", None) and purl
+                        }
+                        notify_access_logs_async(created_logs, enforce_recency=True, picture_urls=pic_map)
                     except Exception as tg_exc:
                         logger.debug("Telegram notify xatosi: %s", tg_exc)
 
@@ -645,7 +652,7 @@ def fetch_logs_from_turnstile(
 
 def sync_all_turnstile_logs(
     days_back: Optional[int] = None,
-    max_per_device: int = 5000,
+    max_per_device: int = 50000,
     respect_cooldown: bool = False,
 ) -> Dict:
     """Barcha faol turniketlardan loglarni tezkor va xatosiz yuklash."""
@@ -710,6 +717,63 @@ def sync_all_turnstile_logs(
         "total_found": total_found,
         "details": details,
     }
+
+
+def _extract_jpeg_bytes(raw: bytes) -> Optional[bytes]:
+    """HTTP yoki multipart javob ichidan JPEG rasm baytlarini ajratib oladi."""
+    if not raw:
+        return None
+    start = raw.find(b"\xff\xd8\xff")
+    if start == -1:
+        return None
+    end = raw.rfind(b"\xff\xd9")
+    if end != -1 and end > start:
+        return raw[start : end + 2]
+    return raw[start:]
+
+
+def fetch_event_photo_from_device(device: TurnstileDevice, picture_url: str, timeout: int = 4) -> Optional[bytes]:
+    """Turniket kamerasi olgan o'tish rasmini (pictureURL) yuklab oladi."""
+    if not device or not picture_url or not (device.password or ""):
+        return None
+    url = picture_url.strip()
+    if url.startswith("/"):
+        url = f"{_device_base_url(device.ip_address, device.port)}{url}"
+    elif not url.startswith(("http://", "https://")):
+        url = f"{_device_base_url(device.ip_address, device.port)}/{url.lstrip('/')}"
+    try:
+        res = _isapi_request("GET", url, device.username, device.password, timeout=timeout)
+        if res.status_code == 200 and res.content:
+            return _extract_jpeg_bytes(res.content) or res.content
+    except Exception as exc:
+        logger.debug("Turniket event rasmini yuklashda xato (%s): %s", device.ip_address, exc)
+    return None
+
+
+def fetch_employee_face_photo(tab_number: str, preferred_device: Optional[TurnstileDevice] = None, timeout: int = 4) -> Optional[bytes]:
+    """Xodimning turniketdagi saqlangan yuz (FDLib) rasmini yuklab oladi."""
+    emp_no = str(tab_number or "").strip()
+    if not emp_no:
+        return None
+
+    devices = []
+    if preferred_device and preferred_device.is_active and (preferred_device.password or ""):
+        devices.append(preferred_device)
+    for dev in TurnstileDevice.objects.filter(is_active=True):
+        if (dev.password or "") and (not preferred_device or dev.id != preferred_device.id):
+            devices.append(dev)
+
+    for dev in devices:
+        url = f"{_device_base_url(dev.ip_address, dev.port)}/ISAPI/Intelligent/FDLib/FaceDataRecord?FPID={quote(emp_no)}&FDID=1"
+        try:
+            res = _isapi_request("GET", url, dev.username, dev.password, timeout=timeout)
+            if res.status_code == 200 and res.content:
+                jpg = _extract_jpeg_bytes(res.content)
+                if jpg and len(jpg) > 500:
+                    return jpg
+        except Exception as exc:
+            logger.debug("FDLib rasm yuklashda xato (%s, emp=%s): %s", dev.ip_address, emp_no, exc)
+    return None
 
 
 # ╔═══════════════════════════════════════════════════════════╗

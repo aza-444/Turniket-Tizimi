@@ -201,6 +201,7 @@ class TelegramBotSettingsForm(forms.ModelForm):
             "notify_manual",
             "include_department",
             "include_device",
+            "send_photo",
             "sync_interval_seconds",
         ]
         widgets = {
@@ -221,6 +222,7 @@ class TelegramBotSettingsForm(forms.ModelForm):
             "notify_manual": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "include_department": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "include_device": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "send_photo": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "sync_interval_seconds": forms.NumberInput(attrs={
                 "class": "form-control",
                 "min": 5,

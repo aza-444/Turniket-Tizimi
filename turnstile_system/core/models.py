@@ -296,6 +296,7 @@ class TelegramBotSettings(models.Model):
     notify_manual = models.BooleanField("Qo'lda kiritilgan yozuvlarni ham yuborish", default=False)
     include_department = models.BooleanField("Bo'lim va lavozimni ko'rsatish", default=True)
     include_device = models.BooleanField("Turniket nomini ko'rsatish", default=True)
+    send_photo = models.BooleanField("Xodim rasmini ham yuborish", default=True)
     sync_interval_seconds = models.PositiveIntegerField(
         "Turniketni tekshirish oralig'i (soniya)",
         default=15,
