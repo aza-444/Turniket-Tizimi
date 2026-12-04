@@ -115,7 +115,9 @@ def ensure_database(logger: logging.Logger):
         shutil.copy2(seed_db, db_path)
 
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "turnstile_project.settings")
-    os.environ["TURNSTILE_AUTOSYNC"] = "1"
+    want_autosync = os.environ.get("TURNSTILE_AUTOSYNC", "1") != "0"
+    # Migratsiyalar tugamaguncha CoreConfig.ready() avto-sinxronizatsiyani boshlamasligi kerak
+    os.environ["TURNSTILE_AUTOSYNC"] = "0"
 
     import django
     django.setup()
@@ -162,6 +164,11 @@ def ensure_database(logger: logging.Logger):
             direction="CHIQISH",
             is_active=True,
         )
+
+    if want_autosync:
+        os.environ["TURNSTILE_AUTOSYNC"] = "1"
+        from core.hikvision_service import start_background_auto_sync
+        start_background_auto_sync(interval_seconds=60)
 
 
 def create_desktop_shortcut():
@@ -387,6 +394,22 @@ def _replace_target_exe(current_exe: Path, target_exe: Path):
         raise last_exc
 
 
+def _clean_child_env() -> dict:
+    """O'rnatuvchi jarayonning vaqtinchalik _MEI muhit o'zgaruvchilarini tozalab beradi."""
+    env = dict(os.environ)
+    for var in ("_MEIPASS2", "TCL_LIBRARY", "TK_LIBRARY", "PYTHONHOME", "PYTHONPATH"):
+        env.pop(var, None)
+    meipass = getattr(sys, "_MEIPASS", "")
+    if meipass and "PATH" in env:
+        mei_lower = os.path.normcase(os.path.normpath(str(meipass)))
+        parts = [
+            p for p in env["PATH"].split(os.pathsep)
+            if p and os.path.normcase(os.path.normpath(p)) != mei_lower
+        ]
+        env["PATH"] = os.pathsep.join(parts)
+    return env
+
+
 def _perform_install_steps(logger: logging.Logger, report: Callable[[int, str], None]):
     """O'rnatishning barcha bosqichlarini aniq tushuntirish bilan bajaradi."""
     _orig_report = report
@@ -589,21 +612,26 @@ def _perform_install_steps(logger: logging.Logger, report: Callable[[int, str], 
         logger.debug("Uninstaller yozishda ogohlantirish: %s", e)
 
     report(93, "[6/6] Server fon xizmati ishga tushirilmoqda...")
+    rc_run = 1
     if task_created:
-        _run_quiet(["schtasks.exe", "/Run", "/TN", TASK_NAME])
+        rc_run, _, _ = _run_quiet(["schtasks.exe", "/Run", "/TN", TASK_NAME])
 
     server_up = False
-    for attempt in range(30):
+    fallback_launched = False
+    for attempt in range(120):
         if is_port_open(PORT):
             server_up = True
             break
-        # Agar 2 soniyada Task Scheduler orqali ko'tarilmasa, bevosita fon jarayonini ishga tushiramiz
-        if attempt == 4:
+        if attempt in (20, 40, 60, 80, 100):
+            report(95, f"  -> Server ishga tushishi kutilmoqda ({attempt // 2} soniya)...")
+        if not fallback_launched and ((not task_created or rc_run != 0) or attempt == 40):
+            fallback_launched = True
             try:
                 cmd_bg = [exe_to_run, "--background"] if IS_FROZEN else [exe_to_run, str(Path(__file__).resolve()), "--background"]
                 subprocess.Popen(
                     cmd_bg,
                     cwd=str(INSTALL_DIR),
+                    env=_clean_child_env(),
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
@@ -616,7 +644,7 @@ def _perform_install_steps(logger: logging.Logger, report: Callable[[int, str], 
     if not server_up:
         log_hint = INSTALL_DIR / "logs" / "turniket_tizimi.log"
         raise RuntimeError(
-            f"Server {PORT}-portda ishga tushmadi (15 soniya kutilganidan keyin ham javob bermadi).\n"
+            f"Server {PORT}-portda ishga tushmadi (60 soniya kutilganidan keyin ham javob bermadi).\n"
             f"Sababini bilish uchun log faylni tekshiring:\n{log_hint}"
         )
 
