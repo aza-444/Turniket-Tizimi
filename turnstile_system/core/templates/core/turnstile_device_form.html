@@ -21,7 +21,7 @@
         <div class="col-12 col-lg-8 col-xl-7">
             <div class="card border-0 shadow-sm rounded-3">
                 <div class="card-body p-4">
-                    <form method="post" novalidate>
+                    <form method="post" autocomplete="off" novalidate>
                         {% csrf_token %}
 
                         {% if form.non_field_errors %}
@@ -71,11 +71,16 @@
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label fw-bold text-dark">Turniket Paroli <span class="text-danger">*</span></label>
-                                {{ form.password }}
+                                <div class="input-group">
+                                    {{ form.password }}
+                                    <button class="btn btn-outline-secondary" type="button" id="toggleTurnstilePassword" title="Parolni ko'rsatish / yashirish">
+                                        <i class="fa-solid fa-eye"></i>
+                                    </button>
+                                </div>
                                 {% if form.password.errors %}
                                     <div class="text-danger small mt-1">{{ form.password.errors.0 }}</div>
                                 {% endif %}
-                                <small class="text-muted">Qurilmaga o'rnatilgan parol</small>
+                                <small class="text-muted">Qurilmaga o'rnatilgan parol (tekshirish uchun ko'z belgisini bosing)</small>
                             </div>
                         </div>
 
@@ -128,7 +133,7 @@
                     <ul class="text-muted small ps-3 mb-3" style="line-height: 1.7;">
                         <li>Turniket kompyuter bilan bir xil lokal tarmoqda (LAN) bo'lishi kerak.</li>
                         <li>Qurilma IP manzili statik (o'zgarmas) qilib belgilangan bo'lishi maqsadga muvofiq.</li>
-                        <li>Qurilmada <strong>Hikvision ISAPI (HTTP Digest Auth)</strong> ochiq bo'lishi shart.</li>
+                        <li>Qurilmada <strong>Hikvision ISAPI (HTTP Digest / Basic Auth)</strong> ochiq bo'lishi shart.</li>
                         <li>Saqlash tugmasini bosishingiz bilanoq, tizim qurilma bilan aloqa qiladi va model hamda seriya raqamini avtomatik aniqlaydi.</li>
                     </ul>
 
@@ -141,4 +146,20 @@
     </div>
 
 </div>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const toggleBtn = document.getElementById("toggleTurnstilePassword");
+    const pwInput = document.getElementById("{{ form.password.id_for_label }}");
+    if (toggleBtn && pwInput) {
+        toggleBtn.addEventListener("click", function () {
+            const isHidden = pwInput.type === "password";
+            pwInput.type = isHidden ? "text" : "password";
+            const icon = toggleBtn.querySelector("i");
+            if (icon) {
+                icon.className = isHidden ? "fa-solid fa-eye-slash" : "fa-solid fa-eye";
+            }
+        });
+    }
+});
+</script>
 {% endblock %}

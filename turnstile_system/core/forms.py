@@ -63,12 +63,21 @@ class TurnstileDeviceForm(forms.ModelForm):
             "name": forms.TextInput(attrs={"class": "form-control", "placeholder": "Masalan: Asosiy kirish turniketi"}),
             "ip_address": forms.TextInput(attrs={"class": "form-control", "placeholder": "192.168.1.10"}),
             "port": forms.NumberInput(attrs={"class": "form-control", "placeholder": "80"}),
-            "username": forms.TextInput(attrs={"class": "form-control", "placeholder": "admin"}),
-            "password": forms.PasswordInput(attrs={"class": "form-control", "placeholder": "Turniket paroli"}, render_value=True),
+            "username": forms.TextInput(attrs={"class": "form-control", "placeholder": "admin", "autocomplete": "off"}),
+            "password": forms.PasswordInput(
+                attrs={"class": "form-control", "placeholder": "Turniket paroli", "autocomplete": "new-password"},
+                render_value=True,
+            ),
             "direction": forms.Select(attrs={"class": "form-select"}),
             "door_number": forms.NumberInput(attrs={"class": "form-control", "placeholder": "1"}),
             "is_active": forms.CheckboxInput(attrs={"class": "form-check-input"}),
         }
+
+    def clean_ip_address(self):
+        return (self.cleaned_data.get("ip_address") or "").strip()
+
+    def clean_username(self):
+        return (self.cleaned_data.get("username") or "").strip()
 
 
 class DepartmentForm(forms.ModelForm):

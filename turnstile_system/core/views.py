@@ -1070,7 +1070,10 @@ def turnstile_device_edit(request, pk):
             if is_ok and info.get("serialNumber"):
                 dev.serial_number = info["serialNumber"]
             dev.save()
-            messages.success(request, f"«{dev.name}» sozlamalari yangilandi!")
+            if is_ok:
+                messages.success(request, f"«{dev.name}» sozlamalari yangilandi va aloqa o'rnatildi!")
+            else:
+                messages.warning(request, f"«{dev.name}» saqlandi, lekin aloqa yo'q: {msg}")
             return redirect("turnstile_device_list")
     else:
         form = TurnstileDeviceForm(instance=device)

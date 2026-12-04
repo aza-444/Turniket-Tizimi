@@ -13,12 +13,49 @@ import xml.etree.ElementTree as ET
 from typing import Dict, List, Tuple, Optional
 
 import requests
-from requests.auth import HTTPDigestAuth
+from requests.auth import HTTPBasicAuth, HTTPDigestAuth
 from django.utils import timezone
 
 from .models import Employee, Department, AccessLog, TurnstileDevice, WorkSchedule
 
 logger = logging.getLogger(__name__)
+
+
+def _isapi_request(method: str, url: str, user: str, pasw: str, **kwargs) -> requests.Response:
+    """Hikvision ISAPI so'rovini yuboradi (Digest Auth, kerak bo'lsa Basic Auth zaxirasi bilan)."""
+    u = (user or "").strip()
+    p = pasw or ""
+    res = requests.request(method, url, auth=HTTPDigestAuth(u, p), **kwargs)
+    if res.status_code == 401:
+        www_auth = (res.headers.get("WWW-Authenticate") or "").lower()
+        if "basic" in www_auth or not www_auth:
+            res_basic = requests.request(method, url, auth=HTTPBasicAuth(u, p), **kwargs)
+            if res_basic.status_code != 401:
+                return res_basic
+    return res
+
+
+def _format_401_message(res: requests.Response) -> str:
+    """401 javobidagi Hikvision XML sababini (masalan, bloklanish yoki login/parol xatosi) ajratib oladi."""
+    detail = ""
+    try:
+        root = ET.fromstring(res.text)
+        fields = {}
+        for elem in root.iter():
+            tag = elem.tag.split("}")[-1] if "}" in elem.tag else elem.tag
+            if elem.text:
+                fields[tag] = elem.text.strip()
+        sub = fields.get("subStatusCode", "")
+        lock_status = fields.get("lockStatus", "")
+        unlock_time = fields.get("unlockTime", "")
+        if "lock" in sub.lower() or lock_status.lower() == "lock":
+            wait_part = f", kutish: {unlock_time}s" if unlock_time else ""
+            return f"Qurilma IP-manzilni vaqtincha bloklagan (401{wait_part})"
+        if sub:
+            detail = f" ({sub})"
+    except Exception:
+        pass
+    return f"Login yoki parol noto'g'ri (401{detail})"
 
 
 # ╔═══════════════════════════════════════════════════════════╗
@@ -29,12 +66,11 @@ def test_terminal_connection(ip: str, user: str, pasw: str, port: int = 80, time
     """
     Turniket bilan aloqani tekshirish va model/seriya ma'lumotlarini olish.
     """
-    url = f"http://{ip}:{port}/ISAPI/System/deviceInfo"
-    auth = HTTPDigestAuth(user, pasw)
+    url = f"http://{ip.strip()}:{port}/ISAPI/System/deviceInfo"
     info = {"model": "", "serialNumber": "", "deviceName": "", "macAddress": ""}
 
     try:
-        res = requests.get(url, auth=auth, timeout=timeout)
+        res = _isapi_request("GET", url, user, pasw, timeout=timeout)
         if res.status_code == 200:
             try:
                 root = ET.fromstring(res.text)
@@ -46,6 +82,8 @@ def test_terminal_connection(ip: str, user: str, pasw: str, port: int = 80, time
             except Exception as e:
                 logger.debug(f"XML parse xatosi: {e}")
             return True, "Aloqa mavjud (200 OK)", info
+        if res.status_code == 401:
+            return False, _format_401_message(res), info
         return False, f"Xato javob kodi: {res.status_code}", info
     except requests.exceptions.ConnectTimeout:
         return False, f"Ulanish vaqti tugadi (Timeout: {ip} tarmoqda ko'rinmayapti)", info
@@ -59,8 +97,7 @@ def test_terminal_connection(ip: str, user: str, pasw: str, port: int = 80, time
 
 def fetch_users_from_terminal(ip: str, user: str, pasw: str, port: int = 80, timeout: int = 5) -> List[dict]:
     """ISAPI UserInfo/Search orqali turniketdagi barcha xodimlarni yuklash."""
-    url = f"http://{ip}:{port}/ISAPI/AccessControl/UserInfo/Search?format=json"
-    auth = HTTPDigestAuth(user, pasw)
+    url = f"http://{ip.strip()}:{port}/ISAPI/AccessControl/UserInfo/Search?format=json"
     all_users = []
     position = 0
     max_results = 30
@@ -74,7 +111,7 @@ def fetch_users_from_terminal(ip: str, user: str, pasw: str, port: int = 80, tim
             }
         }
         try:
-            res = requests.post(url, auth=auth, json=payload, timeout=timeout)
+            res = _isapi_request("POST", url, user, pasw, json=payload, timeout=timeout)
             if not res or res.status_code != 200:
                 break
             data = res.json()
@@ -232,7 +269,8 @@ def fetch_logs_from_turnstile(
     )
 
     session = requests.Session()
-    session.auth = HTTPDigestAuth(device.username, device.password)
+    clean_user = (device.username or "").strip()
+    session.auth = HTTPDigestAuth(clean_user, device.password or "")
     use_reverse_order = True
 
     try:
@@ -253,12 +291,20 @@ def fetch_logs_from_turnstile(
 
             try:
                 res = session.post(url, json=payload, timeout=4)
+                if res.status_code == 401 and position == 0:
+                    www_auth = (res.headers.get("WWW-Authenticate") or "").lower()
+                    if "basic" in www_auth or not www_auth:
+                        session.auth = HTTPBasicAuth(clean_user, device.password or "")
+                        res = session.post(url, json=payload, timeout=4)
                 # Ba'zi eski proshivkalar timeReverseOrder ni qabul qilmasa, oddiy tartibda qayta so'raymiz
-                if res.status_code != 200 and use_reverse_order and position == 0:
+                if res.status_code != 200 and res.status_code != 401 and use_reverse_order and position == 0:
                     use_reverse_order = False
                     cond.pop("timeReverseOrder", None)
                     res = session.post(url, json={"AcsEventCond": cond}, timeout=4)
 
+                if res.status_code == 401:
+                    result["error"] = _format_401_message(res)
+                    break
                 if res.status_code != 200:
                     result["error"] = f"Turniket xato qaytardi ({res.status_code})"
                     break
@@ -396,8 +442,7 @@ def remote_door_control(device: TurnstileDevice, cmd: str = "open") -> Tuple[boo
     Turniket eshigini masofadan boshqarish.
     cmd variantlari: 'open' (ochish), 'close' (yopish), 'alwaysOpen' (doimiy ochiq), 'alwaysClose' (bloklash).
     """
-    url = f"http://{device.ip_address}:{device.port}/ISAPI/AccessControl/RemoteControl/door/{device.door_number}"
-    auth = HTTPDigestAuth(device.username, device.password)
+    url = f"http://{device.ip_address.strip()}:{device.port}/ISAPI/AccessControl/RemoteControl/door/{device.door_number}"
     xml_data = f"<RemoteControlDoor><cmd>{cmd}</cmd></RemoteControlDoor>"
 
     cmd_labels = {
@@ -408,15 +453,19 @@ def remote_door_control(device: TurnstileDevice, cmd: str = "open") -> Tuple[boo
     }
 
     try:
-        res = requests.put(
+        res = _isapi_request(
+            "PUT",
             url,
-            auth=auth,
+            device.username,
+            device.password,
             data=xml_data,
             headers={"Content-Type": "application/xml"},
             timeout=5,
         )
         if res.status_code == 200:
             return True, cmd_labels.get(cmd, "Buyruq muvaffaqiyatli bajarildi")
+        if res.status_code == 401:
+            return False, _format_401_message(res)
         return False, f"Qurilma xatosi ({res.status_code}): {res.text[:100]}"
     except Exception as e:
         return False, f"Ulanish xatosi: {str(e)}"
@@ -424,8 +473,7 @@ def remote_door_control(device: TurnstileDevice, cmd: str = "open") -> Tuple[boo
 
 def sync_device_time(device: TurnstileDevice) -> Tuple[bool, str]:
     """Turniket apparat soatini server vaqti bilan to'g'irlash (ISAPI System/time)."""
-    url = f"http://{device.ip_address}:{device.port}/ISAPI/System/time"
-    auth = HTTPDigestAuth(device.username, device.password)
+    url = f"http://{device.ip_address.strip()}:{device.port}/ISAPI/System/time"
 
     now = timezone.localtime(timezone.now())
     now_str = now.isoformat(timespec="seconds")
@@ -437,15 +485,19 @@ def sync_device_time(device: TurnstileDevice) -> Tuple[bool, str]:
 </Time>"""
 
     try:
-        res = requests.put(
+        res = _isapi_request(
+            "PUT",
             url,
-            auth=auth,
+            device.username,
+            device.password,
             data=xml_data,
             headers={"Content-Type": "application/xml"},
             timeout=5,
         )
         if res.status_code == 200:
             return True, f"Turniket vaqti yangilandi: {now.strftime('%d.%m.%Y %H:%M:%S')}"
+        if res.status_code == 401:
+            return False, _format_401_message(res)
         return False, f"Vaqtni o'rnatib bo'lmadi ({res.status_code})"
     except Exception as e:
         return False, f"Ulanish xatosi: {str(e)}"

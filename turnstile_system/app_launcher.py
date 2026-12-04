@@ -212,12 +212,17 @@ def _perform_install_steps(logger: logging.Logger, report: Callable[[int, str], 
     """O'rnatishning barcha bosqichlarini aniq tushuntirish bilan bajaradi."""
     report(10, "[1/6] Eski jarayonlar va 8008-port tekshirilmoqda...")
     my_pid = os.getpid()
+    my_ppid = os.getppid()
+    install_prefix = str(INSTALL_DIR).rstrip("\\/").lower()
     _run_quiet(["schtasks.exe", "/End", "/TN", TASK_NAME])
     stop_ps = (
-        f"Get-Process -Name 'TurniketTizimi' -ErrorAction SilentlyContinue | "
-        f"Where-Object {{ $_.Id -ne {my_pid} }} | Stop-Process -Force -ErrorAction SilentlyContinue; "
+        f"$skip = @({my_pid}, {my_ppid}); "
+        f"$pfx = '{install_prefix}'; "
+        f"Get-CimInstance Win32_Process -Filter \"Name='TurniketTizimi.exe'\" -ErrorAction SilentlyContinue | "
+        f"Where-Object {{ ($skip -notcontains $_.ProcessId) -and $_.ExecutablePath -and ($_.ExecutablePath.ToLower().StartsWith($pfx)) }} | "
+        f"ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}; "
         f"Get-NetTCPConnection -LocalPort {PORT} -State Listen -ErrorAction SilentlyContinue | "
-        f"ForEach-Object {{ if ($_.OwningProcess -ne {my_pid}) {{ Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }} }}"
+        f"ForEach-Object {{ if ($skip -notcontains $_.OwningProcess) {{ Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }} }}"
     )
     _run_quiet(["powershell", "-NoProfile", "-Command", stop_ps])
     report(20, "  -> Eski jarayonlar tozalandi.")
@@ -512,27 +517,69 @@ def _run_install_gui(logger: logging.Logger):
     root.mainloop()
 
 
+def _run_elevated_and_wait(exe_path: str, params: str) -> Tuple[bool, int]:
+    """Native ShellExecuteExW orqali Administrator (UAC) bilan ishga tushiradi va kutadi."""
+    import ctypes.wintypes as wt
+
+    SEE_MASK_NOCLOSEPROCESS = 0x00000040
+    SEE_MASK_FLAG_NO_UI = 0x00000400
+
+    class SHELLEXECUTEINFO(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wt.DWORD),
+            ("fMask", wt.ULONG),
+            ("hwnd", wt.HWND),
+            ("lpVerb", wt.LPCWSTR),
+            ("lpFile", wt.LPCWSTR),
+            ("lpParameters", wt.LPCWSTR),
+            ("lpDirectory", wt.LPCWSTR),
+            ("nShow", ctypes.c_int),
+            ("hInstApp", wt.HINSTANCE),
+            ("lpIDList", wt.LPVOID),
+            ("lpClass", wt.LPCWSTR),
+            ("hkeyClass", wt.HKEY),
+            ("dwHotKey", wt.DWORD),
+            ("hIconOrMonitor", wt.HANDLE),
+            ("hProcess", wt.HANDLE),
+        ]
+
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    sei = SHELLEXECUTEINFO()
+    sei.cbSize = ctypes.sizeof(SHELLEXECUTEINFO)
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI
+    sei.lpVerb = "runas"
+    sei.lpFile = exe_path
+    sei.lpParameters = params
+    sei.nShow = 1
+
+    if not shell32.ShellExecuteExW(ctypes.byref(sei)):
+        return False, ctypes.get_last_error()
+
+    if sei.hProcess:
+        kernel32.WaitForSingleObject(sei.hProcess, 0xFFFFFFFF)
+        exit_code = wt.DWORD(0)
+        kernel32.GetExitCodeProcess(sei.hProcess, ctypes.byref(exit_code))
+        kernel32.CloseHandle(sei.hProcess)
+        return True, int(exit_code.value)
+    return True, 0
+
+
 def install_service(logger: logging.Logger, silent: bool = False):
     """Tizimni C:\\TurniketTizimi ga o'rnatib, Windows yonganda avto-start xizmatini sozlaydi."""
     if not is_admin() and IS_FROZEN:
         args_list = " ".join(sys.argv[1:])
-        rc, _, _ = _run_quiet(
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                f'Start-Process -FilePath "{sys.executable}" -ArgumentList "{args_list}" -Verb RunAs -Wait',
-            ]
-        )
-        if rc != 0 and not silent:
+        launched, code = _run_elevated_and_wait(sys.executable, args_list)
+        if not launched and not silent:
+            msg = (
+                "Administrator ruxsati berilmadi (UAC rad etildi).\n"
+                "O'rnatishni davom ettirish uchun Administrator ruxsatini tasdiqlang."
+                if code == 1223
+                else f"Administrator rejimida ishga tushirib bo'lmadi (kod: {code})."
+            )
             try:
-                ctypes.windll.user32.MessageBoxW(
-                    0,
-                    "Administrator ruxsati berilmadi (UAC rad etildi).\n"
-                    "O'rnatishni davom ettirish uchun Administrator ruxsatini tasdiqlang.",
-                    "Turniket Tizimi — Ruxsat kerak",
-                    0x10,
-                )
+                ctypes.windll.user32.MessageBoxW(0, msg, "Turniket Tizimi — Ruxsat kerak", 0x10)
             except Exception:
                 pass
         return
@@ -564,14 +611,7 @@ def install_service(logger: logging.Logger, silent: bool = False):
 
 def uninstall_service(logger: logging.Logger):
     if not is_admin() and IS_FROZEN:
-        _run_quiet(
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                f'Start-Process -FilePath "{sys.executable}" -ArgumentList "--uninstall" -Verb RunAs -Wait',
-            ]
-        )
+        _run_elevated_and_wait(sys.executable, "--uninstall")
         return
 
     _run_quiet(["schtasks.exe", "/End", "/TN", TASK_NAME])
