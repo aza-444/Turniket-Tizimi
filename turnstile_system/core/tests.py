@@ -533,6 +533,55 @@ class HikvisionMultiModelTests(TestCase):
             self.assertEqual(dev.ip_address, "192.168.1.55")
             self.assertEqual(dev.username, "admin")
 
+    @patch("core.hikvision_service.requests.Session")
+    def test_empty_password_and_lock_cooldown_prevent_hammering(self, mock_session_cls):
+        from core.hikvision_service import (
+            clear_device_auth_cooldown,
+            sync_all_turnstile_logs,
+            test_terminal_connection,
+        )
+        import requests
+
+        clear_device_auth_cooldown()
+        # 1. Bo'sh parol umuman tarmoq so'rovi yubormasligi kerak
+        ok, msg, _ = test_terminal_connection("192.168.1.10", "admin", "", 80)
+        self.assertFalse(ok)
+        self.assertIn("Parol kiritilmagan", msg)
+        mock_session_cls.assert_not_called()
+
+        # 2. 401 lock javobidan keyin background/list probe qayta so'rov yubormasdan kutishni ko'rsatadi
+        sess = MagicMock()
+        sess.cookies = {}
+        sess.auth = None
+        mock_session_cls.return_value = sess
+
+        r_lock = requests.Response()
+        r_lock.status_code = 401
+        r_lock.headers["WWW-Authenticate"] = 'Digest realm="DS", qop="auth"'
+        r_lock._content = b"<userCheck><subStatusCode>lock</subStatusCode><lockStatus>lock</lockStatus><unlockTime>1775</unlockTime></userCheck>"
+        sess.request.return_value = r_lock
+
+        ok1, msg1, _ = test_terminal_connection("192.168.1.88", "admin", "secret123", 80, respect_ip_lock=True)
+        self.assertFalse(ok1)
+        self.assertIn("1775s", msg1)
+        self.assertEqual(sess.request.call_count, 1)
+
+        # Ikkinchi passiv chaqiruv tarmoqqa bormaydi (Hikvision taymerini cho'zmaydi)
+        ok2, msg2, _ = test_terminal_connection("192.168.1.88", "admin", "secret123", 80, respect_ip_lock=True)
+        self.assertFalse(ok2)
+        self.assertIn("bloklagan", msg2)
+        self.assertEqual(sess.request.call_count, 1)
+
+        TurnstileDevice.objects.create(
+            name="Locked Terminal", ip_address="192.168.1.88", port=80, username="admin", password="secret123"
+        )
+        res_bg = sync_all_turnstile_logs(respect_cooldown=True)
+        self.assertEqual(sess.request.call_count, 1)
+        self.assertIn("bloklagan", res_bg["details"][0]["error"])
+
+        clear_device_auth_cooldown("192.168.1.88", 80)
+        clear_device_auth_cooldown()
+
 
 
 

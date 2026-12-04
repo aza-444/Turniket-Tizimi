@@ -24,6 +24,7 @@ from .forms import (
 )
 from .decorators import admin_required, hr_required, security_required
 from .hikvision_service import (
+    clear_device_auth_cooldown,
     sync_employees_from_turnstiles,
     get_auto_sync_status,
     sync_all_turnstile_logs,
@@ -982,7 +983,9 @@ def turnstile_device_list(request):
     devices = list(TurnstileDevice.objects.all().order_by("ip_address"))
 
     def _probe(dev):
-        return test_terminal_connection(dev.ip_address, dev.username, dev.password, dev.port, timeout=2)
+        return test_terminal_connection(
+            dev.ip_address, dev.username, dev.password, dev.port, timeout=2, respect_ip_lock=True
+        )
 
     probe_results = []
     if devices:
@@ -1034,6 +1037,7 @@ def turnstile_device_create(request):
         form = TurnstileDeviceForm(request.POST)
         if form.is_valid():
             dev = form.save()
+            clear_device_auth_cooldown(dev.ip_address, dev.port)
             # Avtomatik ulanish va modelni tekshirish
             is_ok, msg, info = test_terminal_connection(dev.ip_address, dev.username, dev.password, dev.port)
             if is_ok:
@@ -1063,6 +1067,7 @@ def turnstile_device_edit(request, pk):
         form = TurnstileDeviceForm(request.POST, instance=device)
         if form.is_valid():
             dev = form.save()
+            clear_device_auth_cooldown(dev.ip_address, dev.port)
             is_ok, msg, info = test_terminal_connection(dev.ip_address, dev.username, dev.password, dev.port)
             dev.last_status = "ONLINE (200 OK)" if is_ok else "OFFLINE"
             if is_ok and info.get("model"):
@@ -1174,6 +1179,7 @@ def turnstile_sync_time_view(request, pk):
 def turnstile_test_connection_view(request, pk):
     """Qurilma bilan aloqani tekshirish (AJAX)."""
     device = get_object_or_404(TurnstileDevice, pk=pk)
+    clear_device_auth_cooldown(device.ip_address, device.port)
     ok, msg, info = test_terminal_connection(device.ip_address, device.username, device.password, device.port)
     device.last_status = "ONLINE (200 OK)" if ok else "OFFLINE"
     if ok and info.get("model"):

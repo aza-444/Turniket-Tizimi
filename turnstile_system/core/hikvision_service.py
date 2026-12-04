@@ -150,6 +150,76 @@ def _isapi_request(method: str, url: str, user: str, pasw: str, **kwargs) -> req
         session.close()
 
 
+def _extract_unlock_seconds(res_text: str) -> Optional[int]:
+    try:
+        root = ET.fromstring(res_text or "")
+        for elem in root.iter():
+            tag = elem.tag.split("}")[-1] if "}" in elem.tag else elem.tag
+            if tag == "unlockTime" and elem.text and elem.text.strip().isdigit():
+                return int(elem.text.strip())
+    except Exception:
+        pass
+    return None
+
+
+_auth_cooldown_lock = threading.Lock()
+_ip_lock_cooldown: Dict[Tuple[str, int], Tuple[float, Optional[int]]] = {}
+_cred_cooldown: Dict[Tuple[str, int, str, str], Tuple[float, str]] = {}
+
+
+def clear_device_auth_cooldown(ip: Optional[str] = None, port: Optional[int] = None):
+    """Qurilma paroli tahrirlanganda yoki qo'lda tekshirilganda keshdagi 401/bloklash kutishini tozalaydi."""
+    with _auth_cooldown_lock:
+        if ip is None:
+            _ip_lock_cooldown.clear()
+            _cred_cooldown.clear()
+            return
+        clean_ip = ip.strip()
+        for k in [k for k in _ip_lock_cooldown if k[0] == clean_ip and (port is None or k[1] == int(port))]:
+            _ip_lock_cooldown.pop(k, None)
+        for k in [k for k in _cred_cooldown if k[0] == clean_ip and (port is None or k[1] == int(port))]:
+            _cred_cooldown.pop(k, None)
+
+
+def _get_auth_cooldown_message(ip: str, port: int, user: str, pasw: str, check_cred: bool = True) -> Optional[str]:
+    clean_ip = (ip or "").strip()
+    p = int(port or 80)
+    clean_user = (user or "").strip()
+    now = time.time()
+    with _auth_cooldown_lock:
+        lock_info = _ip_lock_cooldown.get((clean_ip, p))
+        if lock_info:
+            until, _ = lock_info
+            if until > now:
+                rem = max(1, int(until - now))
+                return f"Qurilma IP-manzilni vaqtincha bloklagan (401, kutish: ~{rem}s)"
+            _ip_lock_cooldown.pop((clean_ip, p), None)
+        if check_cred:
+            cred_info = _cred_cooldown.get((clean_ip, p, clean_user, pasw or ""))
+            if cred_info:
+                until, msg = cred_info
+                if until > now:
+                    return msg
+                _cred_cooldown.pop((clean_ip, p, clean_user, pasw or ""), None)
+    return None
+
+
+def _record_401_cooldown(ip: str, port: int, user: str, pasw: str, res: requests.Response) -> str:
+    msg = _format_401_message(res)
+    clean_ip = (ip or "").strip()
+    p = int(port or 80)
+    clean_user = (user or "").strip()
+    now = time.time()
+    with _auth_cooldown_lock:
+        if "bloklagan" in msg:
+            secs = _extract_unlock_seconds(res.text)
+            wait_s = min(max(secs or 300, 30), 3600)
+            _ip_lock_cooldown[(clean_ip, p)] = (now + wait_s + 5, secs)
+        else:
+            _cred_cooldown[(clean_ip, p, clean_user, pasw or "")] = (now + 600, msg)
+    return msg
+
+
 def _format_401_message(res: requests.Response) -> str:
     """401 javobidagi Hikvision XML sababini (masalan, bloklanish yoki login/parol xatosi) ajratib oladi."""
     detail = ""
@@ -177,16 +247,33 @@ def _format_401_message(res: requests.Response) -> str:
 # ║             ULANISH VA QURILMA MA'LUMOTLARI              ║
 # ╚═══════════════════════════════════════════════════════════╝
 
-def test_terminal_connection(ip: str, user: str, pasw: str, port: int = 80, timeout: int = 4) -> Tuple[bool, str, dict]:
+def test_terminal_connection(
+    ip: str,
+    user: str,
+    pasw: str,
+    port: int = 80,
+    timeout: int = 4,
+    respect_ip_lock: bool = False,
+    respect_cred_cooldown: bool = False,
+) -> Tuple[bool, str, dict]:
     """
     Turniket bilan aloqani tekshirish va model/seriya ma'lumotlarini olish.
     """
-    url = f"{_device_base_url(ip, port)}/ISAPI/System/deviceInfo"
     info = {"model": "", "serialNumber": "", "deviceName": "", "macAddress": ""}
+    if not (pasw or ""):
+        return False, "Parol kiritilmagan — Tahrirlash tugmasi orqali parol kiriting", info
+
+    if respect_ip_lock or respect_cred_cooldown:
+        cd_msg = _get_auth_cooldown_message(ip, port, user, pasw, check_cred=respect_cred_cooldown)
+        if cd_msg:
+            return False, cd_msg, info
+
+    url = f"{_device_base_url(ip, port)}/ISAPI/System/deviceInfo"
 
     try:
         res = _isapi_request("GET", url, user, pasw, timeout=timeout)
         if res.status_code == 200:
+            clear_device_auth_cooldown(ip, port)
             try:
                 root = ET.fromstring(res.text)
                 # XML teglaridan xmlns ni olib tashlash
@@ -198,7 +285,7 @@ def test_terminal_connection(ip: str, user: str, pasw: str, port: int = 80, time
                 logger.debug(f"XML parse xatosi: {e}")
             return True, "Aloqa mavjud (200 OK)", info
         if res.status_code == 401:
-            return False, _format_401_message(res), info
+            return False, _record_401_cooldown(ip, port, user, pasw, res), info
         return False, f"Xato javob kodi: {res.status_code}", info
     except requests.exceptions.ConnectTimeout:
         return False, f"Ulanish vaqti tugadi (Timeout: {ip} tarmoqda ko'rinmayapti)", info
@@ -253,7 +340,7 @@ def fetch_users_from_terminal(ip: str, user: str, pasw: str, port: int = 80, tim
     return all_users
 
 
-def sync_employees_from_turnstiles(device_id: Optional[int] = None) -> Dict:
+def sync_employees_from_turnstiles(device_id: Optional[int] = None, respect_cooldown: bool = False) -> Dict:
     """
     Barcha faol (yoki bitta tanlangan) turniketlardan xodimlarni olib,
     Django bazasiga saqlash.
@@ -276,7 +363,14 @@ def sync_employees_from_turnstiles(device_id: Optional[int] = None) -> Dict:
     seen_cards = set()
 
     for dev in devices:
-        is_ok, msg, dev_info = test_terminal_connection(dev.ip_address, dev.username, dev.password, dev.port)
+        is_ok, msg, dev_info = test_terminal_connection(
+            dev.ip_address,
+            dev.username,
+            dev.password,
+            dev.port,
+            respect_ip_lock=respect_cooldown,
+            respect_cred_cooldown=respect_cooldown,
+        )
         dev.last_status = "ONLINE (200 OK)" if is_ok else "OFFLINE"
         if is_ok:
             if dev_info.get("model"):
@@ -433,7 +527,9 @@ def fetch_logs_from_turnstile(
                     )
 
                 if res.status_code == 401:
-                    result["error"] = _format_401_message(res)
+                    result["error"] = _record_401_cooldown(
+                        device.ip_address, device.port, device.username, device.password, res
+                    )
                     break
                 if res.status_code != 200:
                     result["error"] = f"Turniket xato qaytardi ({res.status_code})"
@@ -542,7 +638,11 @@ def fetch_logs_from_turnstile(
     return result
 
 
-def sync_all_turnstile_logs(days_back: Optional[int] = None, max_per_device: int = 5000) -> Dict:
+def sync_all_turnstile_logs(
+    days_back: Optional[int] = None,
+    max_per_device: int = 5000,
+    respect_cooldown: bool = False,
+) -> Dict:
     """Barcha faol turniketlardan loglarni tezkor va xatosiz yuklash."""
     devices = TurnstileDevice.objects.filter(is_active=True)
     total_saved = 0
@@ -551,11 +651,38 @@ def sync_all_turnstile_logs(days_back: Optional[int] = None, max_per_device: int
 
     for dev in devices:
         try:
+            if not (dev.password or ""):
+                res = {
+                    "device": dev.name,
+                    "ip": dev.ip_address,
+                    "found": 0,
+                    "saved": 0,
+                    "skipped": 0,
+                    "error": "Parol kiritilmagan",
+                }
+                details.append(res)
+                continue
+            if respect_cooldown:
+                cd_msg = _get_auth_cooldown_message(
+                    dev.ip_address, dev.port, dev.username, dev.password, check_cred=True
+                )
+                if cd_msg:
+                    details.append({
+                        "device": dev.name,
+                        "ip": dev.ip_address,
+                        "found": 0,
+                        "saved": 0,
+                        "skipped": 0,
+                        "error": cd_msg,
+                    })
+                    continue
+
             res = fetch_logs_from_turnstile(dev, days_back=days_back, max_records=max_per_device)
             total_saved += res.get("saved", 0)
             total_found += res.get("found", 0)
             details.append(res)
             if not res.get("error"):
+                clear_device_auth_cooldown(dev.ip_address, dev.port)
                 dev.last_status = "ONLINE (200 OK)"
                 dev.last_sync_time = timezone.now()
                 dev.save(update_fields=["last_status", "last_sync_time"])
@@ -717,14 +844,14 @@ def start_background_auto_sync(interval_seconds: int = 60):
                 run_emp_sync = (cycle == 1 or cycle % 10 == 0 or bool(offline_ips))
 
                 if run_emp_sync:
-                    emp_res = sync_employees_from_turnstiles()
+                    emp_res = sync_employees_from_turnstiles(respect_cooldown=True)
                     imported = emp_res.get("imported_count", 0)
                     if imported > 0:
                         _last_sync_info["total_auto_imported"] += imported
                         logger.info(f"[AVTO-SINXRONIZATSIYA] {imported} ta yangi xodim qo'shildi!")
 
                 # Yangi o'tish loglarini tezkor inkremental yuklash
-                log_res = sync_all_turnstile_logs(days_back=None)
+                log_res = sync_all_turnstile_logs(days_back=None, respect_cooldown=True)
                 logs_saved = log_res.get("total_saved", 0)
                 if logs_saved > 0:
                     _last_sync_info["total_logs_imported"] += logs_saved
