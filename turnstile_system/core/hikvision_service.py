@@ -5,11 +5,14 @@ ISAPI protokoli orqali xodimlarni olish, loglarni (ACS events) yuklash,
 eshikni masofadan ochish va qurilmalarni boshqarish.
 """
 
+import hashlib
 import logging
 import threading
 import time
 from datetime import datetime, timedelta
+from urllib.parse import quote, urlsplit
 import xml.etree.ElementTree as ET
+from xml.sax.saxutils import escape as xml_escape
 from typing import Dict, List, Tuple, Optional
 
 import requests
@@ -21,17 +24,85 @@ from .models import Employee, Department, AccessLog, TurnstileDevice, WorkSchedu
 logger = logging.getLogger(__name__)
 
 
+def _try_hikvision_session_login(session: requests.Session, base_url: str, user: str, pasw: str, timeout: int = 4) -> bool:
+    """Brauzer login sahifasi ishlatadigan Hikvision SessionLogin (SHA-256) orqali kirish."""
+    try:
+        cap_url = f"{base_url}/ISAPI/Security/sessionLogin/capabilities?username={quote(user)}"
+        cap_res = session.get(cap_url, timeout=timeout)
+        if cap_res.status_code != 200:
+            return False
+
+        root = ET.fromstring(cap_res.text)
+        fields = {}
+        for elem in root.iter():
+            tag = elem.tag.split("}")[-1] if "}" in elem.tag else elem.tag
+            if elem.text:
+                fields[tag] = elem.text.strip()
+
+        session_id = fields.get("sessionID", "")
+        challenge = fields.get("challenge", "")
+        if not session_id or not challenge:
+            return False
+
+        iterations = int(fields.get("iterations", "100") or "100")
+        is_irreversible = fields.get("isIrreversible", "false").lower() == "true"
+        salt = fields.get("salt", "")
+        s_ver = fields.get("sessionIDVersion", "2") or "2"
+
+        if is_irreversible:
+            hashed = hashlib.sha256(f"{user}{salt}{pasw}".encode("utf-8")).hexdigest()
+            hashed = hashlib.sha256(f"{hashed}{challenge}".encode("utf-8")).hexdigest()
+            for _ in range(2, iterations):
+                hashed = hashlib.sha256(hashed.encode("utf-8")).hexdigest()
+        else:
+            hashed = hashlib.sha256(pasw.encode("utf-8")).hexdigest() + challenge
+            for _ in range(1, iterations):
+                hashed = hashlib.sha256(hashed.encode("utf-8")).hexdigest()
+
+        login_xml = (
+            f"<SessionLogin>"
+            f"<userName>{xml_escape(user)}</userName>"
+            f"<password>{hashed}</password>"
+            f"<sessionID>{xml_escape(session_id)}</sessionID>"
+            f"<isSessionIDValidLongTerm>false</isSessionIDValidLongTerm>"
+            f"<sessionIDVersion>{xml_escape(s_ver)}</sessionIDVersion>"
+            f"</SessionLogin>"
+        )
+        login_url = f"{base_url}/ISAPI/Security/sessionLogin?timeStamp={int(time.time() * 1000)}"
+        login_res = session.post(
+            login_url,
+            data=login_xml.encode("utf-8"),
+            headers={"Content-Type": "application/xml"},
+            timeout=timeout,
+        )
+        return login_res.status_code == 200
+    except Exception as exc:
+        logger.debug("Hikvision SessionLogin xatosi: %s", exc)
+        return False
+
+
 def _isapi_request(method: str, url: str, user: str, pasw: str, **kwargs) -> requests.Response:
-    """Hikvision ISAPI so'rovini yuboradi (Digest Auth, kerak bo'lsa Basic Auth zaxirasi bilan)."""
+    """Hikvision ISAPI so'rovini yuboradi (Proxy chetlab o'tiladi; Digest -> Basic -> SessionLogin)."""
     u = (user or "").strip()
     p = pasw or ""
-    res = requests.request(method, url, auth=HTTPDigestAuth(u, p), **kwargs)
+    timeout = kwargs.get("timeout", 4)
+    session = requests.Session()
+    session.trust_env = False
+
+    res = session.request(method, url, auth=HTTPDigestAuth(u, p), **kwargs)
     if res.status_code == 401:
         www_auth = (res.headers.get("WWW-Authenticate") or "").lower()
-        if "basic" in www_auth or not www_auth:
-            res_basic = requests.request(method, url, auth=HTTPBasicAuth(u, p), **kwargs)
+        if "basic" in www_auth:
+            res_basic = session.request(method, url, auth=HTTPBasicAuth(u, p), **kwargs)
             if res_basic.status_code != 401:
                 return res_basic
+        if "lock" not in (res.text or "").lower():
+            parsed = urlsplit(url)
+            base_url = f"{parsed.scheme}://{parsed.netloc}"
+            if _try_hikvision_session_login(session, base_url, u, p, timeout=timeout):
+                res_sess = session.request(method, url, **kwargs)
+                if res_sess.status_code != 401:
+                    return res_sess
     return res
 
 
@@ -269,8 +340,10 @@ def fetch_logs_from_turnstile(
     )
 
     session = requests.Session()
+    session.trust_env = False
     clean_user = (device.username or "").strip()
-    session.auth = HTTPDigestAuth(clean_user, device.password or "")
+    clean_pass = device.password or ""
+    session.auth = HTTPDigestAuth(clean_user, clean_pass)
     use_reverse_order = True
 
     try:
@@ -293,9 +366,16 @@ def fetch_logs_from_turnstile(
                 res = session.post(url, json=payload, timeout=4)
                 if res.status_code == 401 and position == 0:
                     www_auth = (res.headers.get("WWW-Authenticate") or "").lower()
-                    if "basic" in www_auth or not www_auth:
-                        session.auth = HTTPBasicAuth(clean_user, device.password or "")
+                    if "basic" in www_auth:
+                        session.auth = HTTPBasicAuth(clean_user, clean_pass)
                         res = session.post(url, json=payload, timeout=4)
+                    if res.status_code == 401 and "lock" not in (res.text or "").lower():
+                        base_url = f"http://{device.ip_address.strip()}:{device.port}"
+                        session.auth = None
+                        if _try_hikvision_session_login(session, base_url, clean_user, clean_pass, timeout=4):
+                            res = session.post(url, json=payload, timeout=4)
+                        else:
+                            session.auth = HTTPDigestAuth(clean_user, clean_pass)
                 # Ba'zi eski proshivkalar timeReverseOrder ni qabul qilmasa, oddiy tartibda qayta so'raymiz
                 if res.status_code != 200 and res.status_code != 401 and use_reverse_order and position == 0:
                     use_reverse_order = False
