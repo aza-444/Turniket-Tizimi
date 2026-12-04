@@ -2,13 +2,14 @@
 
 import json
 from datetime import date, datetime, time, timedelta
+from unittest.mock import MagicMock, patch
 
 from django.test import TestCase, Client
 from django.urls import reverse
 from django.utils import timezone
 from django.contrib.auth import get_user_model
 
-from core.models import Department, Employee, AccessLog, UserProfile
+from core.models import Department, Employee, AccessLog, TurnstileDevice, UserProfile
 
 User = get_user_model()
 
@@ -358,6 +359,179 @@ class TurnstileSystemTests(TestCase):
         self.assertEqual(att["last_exit"], "18:03:00")
         self.assertEqual(att["lunch_duration_minutes"], 60)
         self.assertEqual(att["worked_hours_str"], "8 soat 1 daqiqa")
+
+
+class HikvisionMultiModelTests(TestCase):
+    """Turli Hikvision modellar, auth protokollari va UNIVERSAL rejim uchun testlar."""
+
+    def setUp(self):
+        self.client = Client()
+        self.admin_user = User.objects.create_superuser(
+            username="admin_hv", password="password123", email="hv@test.com"
+        )
+        UserProfile.objects.update_or_create(
+            user=self.admin_user, defaults={"role": UserProfile.ROLE_ADMIN}
+        )
+        self.department = Department.objects.create(name="Test bo'lim")
+
+    def test_device_base_url_http_https_and_strip(self):
+        from core.hikvision_service import _device_base_url
+
+        self.assertEqual(_device_base_url(" 192.168.1.10 ", 80), "http://192.168.1.10:80")
+        self.assertEqual(_device_base_url("192.168.1.10", 443), "https://192.168.1.10:443")
+        self.assertEqual(_device_base_url("10.0.0.5", 8080), "http://10.0.0.5:8080")
+
+    def test_format_401_message_variants(self):
+        from core.hikvision_service import _format_401_message
+        import requests
+
+        r_lock = requests.Response()
+        r_lock.status_code = 401
+        r_lock._content = b"<ResponseStatus><subStatusCode>lock</subStatusCode><unlockTime>300</unlockTime></ResponseStatus>"
+        self.assertIn("bloklagan", _format_401_message(r_lock))
+        self.assertIn("300s", _format_401_message(r_lock))
+
+        r_sub = requests.Response()
+        r_sub.status_code = 401
+        r_sub._content = b"<userCheck><subStatusCode>badAuthorization</subStatusCode></userCheck>"
+        self.assertEqual(_format_401_message(r_sub), "Login yoki parol noto'g'ri (401 (badAuthorization))")
+
+        r_plain = requests.Response()
+        r_plain.status_code = 401
+        r_plain._content = b"Unauthorized"
+        self.assertEqual(_format_401_message(r_plain), "Login yoki parol noto'g'ri (401)")
+
+    @patch("core.hikvision_service.requests.Session")
+    def test_isapi_request_digest_to_basic_and_trust_env_false(self, mock_session_cls):
+        from core.hikvision_service import _isapi_request
+        import requests
+
+        sess = MagicMock()
+        mock_session_cls.return_value = sess
+
+        r_401 = requests.Response()
+        r_401.status_code = 401
+        r_401.headers["WWW-Authenticate"] = 'Basic realm="Hikvision"'
+        r_401._content = b""
+
+        r_200 = requests.Response()
+        r_200.status_code = 200
+        r_200._content = b"<DeviceInfo><model>DS-K1T341AMF</model></DeviceInfo>"
+
+        sess.request.side_effect = [r_401, r_200]
+        res = _isapi_request("GET", "http://192.168.1.20:80/ISAPI/System/deviceInfo", " admin ", "pass")
+
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(sess.trust_env)
+        self.assertEqual(sess.request.call_count, 2)
+
+    @patch("core.hikvision_service._try_hikvision_session_login", return_value=True)
+    @patch("core.hikvision_service.requests.Session")
+    def test_isapi_request_digest_to_session_login_fallback(self, mock_session_cls, mock_sess_login):
+        from core.hikvision_service import _isapi_request
+        import requests
+
+        sess = MagicMock()
+        sess.cookies = {}
+        sess.auth = None
+        mock_session_cls.return_value = sess
+
+        r_401 = requests.Response()
+        r_401.status_code = 401
+        r_401.headers["WWW-Authenticate"] = 'Digest realm="DS", qop="auth"'
+        r_401._content = b"<userCheck><statusValue>401</statusValue></userCheck>"
+
+        r_200 = requests.Response()
+        r_200.status_code = 200
+        r_200._content = b"<DeviceInfo><model>DS-K1T673</model></DeviceInfo>"
+
+        sess.request.side_effect = [r_401, r_200]
+        res = _isapi_request("GET", "http://192.168.1.30:80/ISAPI/System/deviceInfo", "admin", "secret")
+
+        self.assertEqual(res.status_code, 200)
+        mock_sess_login.assert_called_once()
+
+    @patch("core.hikvision_service.requests.Session")
+    def test_fetch_logs_multimodel_identifiers_universal_pagination_and_dedup(self, mock_session_cls):
+        from core.hikvision_service import fetch_logs_from_turnstile
+        import requests
+
+        dev = TurnstileDevice.objects.create(
+            name="Universal Terminal",
+            ip_address="192.168.1.99",
+            port=80,
+            username="admin",
+            password="secret",
+            direction="UNIVERSAL",
+            is_active=True,
+        )
+
+        # Page 1: 30 ta yozuv (responseStatusStrg="OK" -> darhol to'xtashi kerak), turli ID turlari va attendanceStatus
+        sess = MagicMock()
+        mock_session_cls.return_value = sess
+
+        batch_items = [
+            {"employeeNoString": "201", "name": "Ali", "time": "2026-12-04T09:00:00+05:00", "attendanceStatus": "checkIn"},
+            {"employeeNoString": "201", "name": "Ali", "time": "2026-12-04T18:00:00+05:00", "attendanceStatus": "checkOut"},
+            {"employeeNo": 202, "name": "Vali", "time": "2026-12-04T09:05:00+05:00"},
+            {"employeeNo": 202, "name": "Vali", "time": "2026-12-04T18:05:00+05:00"},
+            {"cardNo": "99887766", "name": "Sardor", "time": "2026-12-04T09:10:00+05:00"},
+        ]
+        # 30 taga to'ldiramiz, responseStatusStrg="OK" pagination to'xtatishini tekshirish uchun
+        for i in range(25):
+            batch_items.append({
+                "employeeNoString": str(300 + i),
+                "name": f"User {i}",
+                "time": f"2026-12-04T09:15:{i:02d}+05:00",
+                "attendanceStatus": "checkIn",
+            })
+
+        resp = MagicMock(spec=requests.Response)
+        resp.status_code = 200
+        resp.json.return_value = {"AcsEvent": {"responseStatusStrg": "OK", "InfoList": batch_items}}
+        sess.request.return_value = resp
+
+        res1 = fetch_logs_from_turnstile(dev, days_back=1)
+        self.assertIsNone(res1["error"])
+        self.assertEqual(res1["found"], 30)
+        self.assertEqual(res1["saved"], 30)
+        self.assertEqual(sess.request.call_count, 1)  # OK statusida 2-sahifaga o'tmaydi
+
+        ali_logs = list(AccessLog.objects.filter(employee__tab_number="201").order_by("timestamp"))
+        self.assertEqual([l.action for l in ali_logs], ["KIRISH", "CHIQISH"])
+
+        vali_logs = list(AccessLog.objects.filter(employee__tab_number="202").order_by("timestamp"))
+        self.assertEqual([l.action for l in vali_logs], ["KIRISH", "CHIQISH"])
+
+        self.assertTrue(Employee.objects.filter(tab_number="99887766").exists())
+
+        # Qayta sinxronizatsiyada dublikat yozilmasligi kerak
+        res2 = fetch_logs_from_turnstile(dev, days_back=1)
+        self.assertEqual(res2["saved"], 0)
+        self.assertEqual(res2["skipped"], 30)
+
+    def test_turnstile_form_security_and_trim(self):
+        self.client.force_login(self.admin_user)
+        get_res = self.client.get(reverse("turnstile_device_create"))
+        self.assertEqual(get_res.status_code, 200)
+        self.assertContains(get_res, 'autocomplete="new-password"')
+        self.assertContains(get_res, "toggleTurnstilePassword")
+
+        with patch("core.views.test_terminal_connection", return_value=(False, "Login yoki parol noto'g'ri (401)", {})):
+            post_res = self.client.post(reverse("turnstile_device_create"), {
+                "name": "Yangi Terminal",
+                "ip_address": " 192.168.1.55 ",
+                "port": 80,
+                "username": " admin ",
+                "password": "secret",
+                "direction": "KIRISH",
+                "door_number": 1,
+                "is_active": True,
+            })
+            self.assertEqual(post_res.status_code, 302)
+            dev = TurnstileDevice.objects.get(name="Yangi Terminal")
+            self.assertEqual(dev.ip_address, "192.168.1.55")
+            self.assertEqual(dev.username, "admin")
 
 
 

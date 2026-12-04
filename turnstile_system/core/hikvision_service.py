@@ -17,6 +17,8 @@ from typing import Dict, List, Tuple, Optional
 
 import requests
 from requests.auth import HTTPBasicAuth, HTTPDigestAuth
+import urllib3
+from urllib3.exceptions import InsecureRequestWarning
 from django.utils import timezone
 
 from .models import Employee, Department, AccessLog, TurnstileDevice, WorkSchedule
@@ -24,11 +26,29 @@ from .models import Employee, Department, AccessLog, TurnstileDevice, WorkSchedu
 logger = logging.getLogger(__name__)
 
 
+def _device_base_url(ip: str, port: int = 80) -> str:
+    """Turniket IP va portidan asosiy HTTP/HTTPS manzilni yasaydi."""
+    clean_ip = (ip or "").strip()
+    p = int(port or 80)
+    scheme = "https" if p == 443 else "http"
+    return f"{scheme}://{clean_ip}:{p}"
+
+
+def _prepare_https_kwargs(url: str, kwargs: dict) -> dict:
+    """HTTPS (443) qurilmalarida o'z-o'zidan imzolangan sertifikat uchun verify=False ni sozlaydi."""
+    if url.startswith("https://"):
+        urllib3.disable_warnings(InsecureRequestWarning)
+        kwargs = dict(kwargs)
+        kwargs.setdefault("verify", False)
+    return kwargs
+
+
 def _try_hikvision_session_login(session: requests.Session, base_url: str, user: str, pasw: str, timeout: int = 4) -> bool:
     """Brauzer login sahifasi ishlatadigan Hikvision SessionLogin (SHA-256) orqali kirish."""
     try:
         cap_url = f"{base_url}/ISAPI/Security/sessionLogin/capabilities?username={quote(user)}"
-        cap_res = session.get(cap_url, timeout=timeout)
+        req_kw = _prepare_https_kwargs(cap_url, {"timeout": timeout})
+        cap_res = session.get(cap_url, **req_kw)
         if cap_res.status_code != 200:
             return False
 
@@ -69,41 +89,65 @@ def _try_hikvision_session_login(session: requests.Session, base_url: str, user:
             f"</SessionLogin>"
         )
         login_url = f"{base_url}/ISAPI/Security/sessionLogin?timeStamp={int(time.time() * 1000)}"
-        login_res = session.post(
+        login_kw = _prepare_https_kwargs(
             login_url,
-            data=login_xml.encode("utf-8"),
-            headers={"Content-Type": "application/xml"},
-            timeout=timeout,
+            {"data": login_xml.encode("utf-8"), "headers": {"Content-Type": "application/xml"}, "timeout": timeout},
         )
+        login_res = session.post(login_url, **login_kw)
         return login_res.status_code == 200
     except Exception as exc:
         logger.debug("Hikvision SessionLogin xatosi: %s", exc)
         return False
 
 
-def _isapi_request(method: str, url: str, user: str, pasw: str, **kwargs) -> requests.Response:
-    """Hikvision ISAPI so'rovini yuboradi (Proxy chetlab o'tiladi; Digest -> Basic -> SessionLogin)."""
+def _session_isapi_call(
+    session: requests.Session,
+    method: str,
+    url: str,
+    user: str,
+    pasw: str,
+    allow_fallback: bool = True,
+    **kwargs,
+) -> requests.Response:
+    """Bitta Session ichida Digest -> Basic -> SessionLogin zanjiri bilan ISAPI so'rov yuboradi."""
     u = (user or "").strip()
     p = pasw or ""
     timeout = kwargs.get("timeout", 4)
-    session = requests.Session()
-    session.trust_env = False
+    req_kw = _prepare_https_kwargs(url, kwargs)
 
-    res = session.request(method, url, auth=HTTPDigestAuth(u, p), **kwargs)
-    if res.status_code == 401:
+    if session.auth is None and not session.cookies:
+        session.auth = HTTPDigestAuth(u, p)
+
+    res = session.request(method, url, **req_kw)
+    if res.status_code == 401 and allow_fallback:
         www_auth = (res.headers.get("WWW-Authenticate") or "").lower()
         if "basic" in www_auth:
-            res_basic = session.request(method, url, auth=HTTPBasicAuth(u, p), **kwargs)
+            session.auth = HTTPBasicAuth(u, p)
+            res_basic = session.request(method, url, **req_kw)
             if res_basic.status_code != 401:
                 return res_basic
+            res = res_basic
         if "lock" not in (res.text or "").lower():
             parsed = urlsplit(url)
             base_url = f"{parsed.scheme}://{parsed.netloc}"
+            old_auth = session.auth
+            session.auth = None
             if _try_hikvision_session_login(session, base_url, u, p, timeout=timeout):
-                res_sess = session.request(method, url, **kwargs)
+                res_sess = session.request(method, url, **req_kw)
                 if res_sess.status_code != 401:
                     return res_sess
+            session.auth = old_auth
     return res
+
+
+def _isapi_request(method: str, url: str, user: str, pasw: str, **kwargs) -> requests.Response:
+    """Hikvision ISAPI so'rovini yuboradi (Proxy chetlab o'tiladi; Digest -> Basic -> SessionLogin)."""
+    session = requests.Session()
+    session.trust_env = False
+    try:
+        return _session_isapi_call(session, method, url, user, pasw, allow_fallback=True, **kwargs)
+    finally:
+        session.close()
 
 
 def _format_401_message(res: requests.Response) -> str:
@@ -137,7 +181,7 @@ def test_terminal_connection(ip: str, user: str, pasw: str, port: int = 80, time
     """
     Turniket bilan aloqani tekshirish va model/seriya ma'lumotlarini olish.
     """
-    url = f"http://{ip.strip()}:{port}/ISAPI/System/deviceInfo"
+    url = f"{_device_base_url(ip, port)}/ISAPI/System/deviceInfo"
     info = {"model": "", "serialNumber": "", "deviceName": "", "macAddress": ""}
 
     try:
@@ -168,34 +212,43 @@ def test_terminal_connection(ip: str, user: str, pasw: str, port: int = 80, time
 
 def fetch_users_from_terminal(ip: str, user: str, pasw: str, port: int = 80, timeout: int = 5) -> List[dict]:
     """ISAPI UserInfo/Search orqali turniketdagi barcha xodimlarni yuklash."""
-    url = f"http://{ip.strip()}:{port}/ISAPI/AccessControl/UserInfo/Search?format=json"
+    url = f"{_device_base_url(ip, port)}/ISAPI/AccessControl/UserInfo/Search?format=json"
     all_users = []
     position = 0
     max_results = 30
 
-    while True:
-        payload = {
-            "UserInfoSearchCond": {
-                "searchID": "1",
-                "searchResultPosition": position,
-                "maxResults": max_results,
+    session = requests.Session()
+    session.trust_env = False
+    try:
+        while True:
+            payload = {
+                "UserInfoSearchCond": {
+                    "searchID": "1",
+                    "searchResultPosition": position,
+                    "maxResults": max_results,
+                }
             }
-        }
-        try:
-            res = _isapi_request("POST", url, user, pasw, json=payload, timeout=timeout)
-            if not res or res.status_code != 200:
+            try:
+                res = _session_isapi_call(
+                    session, "POST", url, user, pasw, allow_fallback=(position == 0), json=payload, timeout=timeout
+                )
+                if not res or res.status_code != 200:
+                    break
+                data = res.json()
+                ui_block = data.get("UserInfoSearch", {})
+                users_list = ui_block.get("UserInfo", [])
+                if not users_list:
+                    break
+                all_users.extend(users_list)
+                status_str = str(ui_block.get("responseStatusStrg", "")).upper()
+                if status_str in ("OK", "NO MATCH") or (status_str != "MORE" and len(users_list) < max_results):
+                    break
+                position += len(users_list)
+            except Exception as e:
+                logger.error(f"Xodimlarni yuklashda xatolik ({ip}): {e}")
                 break
-            data = res.json()
-            users_list = data.get("UserInfoSearch", {}).get("UserInfo", [])
-            if not users_list:
-                break
-            all_users.extend(users_list)
-            if len(users_list) < max_results:
-                break
-            position += max_results
-        except Exception as e:
-            logger.error(f"Xodimlarni yuklashda xatolik ({ip}): {e}")
-            break
+    finally:
+        session.close()
 
     return all_users
 
@@ -265,7 +318,7 @@ def sync_employees_from_turnstiles(device_id: Optional[int] = None) -> Dict:
                 tab_number=emp_no,
                 defaults={
                     "full_name": name,
-                    "card_uid": card_no,
+                    "card_uid": f"CARD_{emp_no}" if Employee.objects.filter(card_uid=card_no).exclude(tab_number=emp_no).exists() else card_no,
                     "department": general_dept,
                     "schedule": default_schedule,
                     "is_active": True,
@@ -274,9 +327,12 @@ def sync_employees_from_turnstiles(device_id: Optional[int] = None) -> Dict:
             if created:
                 results["imported_count"] += 1
             else:
-                if emp.full_name != name or emp.card_uid != card_no:
+                safe_card = card_no
+                if safe_card != emp.card_uid and Employee.objects.filter(card_uid=safe_card).exclude(pk=emp.pk).exists():
+                    safe_card = emp.card_uid
+                if emp.full_name != name or emp.card_uid != safe_card:
                     emp.full_name = name
-                    emp.card_uid = card_no
+                    emp.card_uid = safe_card
                     emp.save()
                     results["updated_count"] += 1
 
@@ -298,7 +354,7 @@ def fetch_logs_from_turnstile(
     days_back ko'rsatilmasa, avtomatik ravishda so'nggi yuklangan log vaqtidan
     boshlab (inkremental) yuklaydi. Bu yuklashni 1 soniyadan kam vaqtda yakunlaydi.
     """
-    url = f"http://{device.ip_address}:{device.port}/ISAPI/AccessControl/AcsEvent?format=json"
+    url = f"{_device_base_url(device.ip_address, device.port)}/ISAPI/AccessControl/AcsEvent?format=json"
 
     now_local = timezone.localtime(timezone.now())
     if days_back is not None:
@@ -332,19 +388,21 @@ def fetch_logs_from_turnstile(
 
     # Tezkor dublikatsiz tekshirish uchun xodimlar va mavjud loglar keshlanadi
     emp_map = {str(emp.tab_number).strip(): emp for emp in Employee.objects.all()}
-    existing_keys = set(
-        (emp_id, int(ts.timestamp()), act)
-        for emp_id, ts, act in AccessLog.objects.filter(
-            timestamp__gte=start_dt - timedelta(minutes=10),
-        ).values_list("employee_id", "timestamp", "action")
-    )
+    existing_keys = set()
+    existing_by_emp_ts = {}
+    for emp_id, ts, act in AccessLog.objects.filter(
+        timestamp__gte=start_dt - timedelta(minutes=10),
+    ).values_list("employee_id", "timestamp", "action"):
+        ts_sec = int(ts.timestamp())
+        existing_keys.add((emp_id, ts_sec, act))
+        existing_by_emp_ts[(emp_id, ts_sec)] = act
 
     session = requests.Session()
     session.trust_env = False
     clean_user = (device.username or "").strip()
     clean_pass = device.password or ""
-    session.auth = HTTPDigestAuth(clean_user, clean_pass)
-    use_reverse_order = True
+    use_reverse_order = device.direction in ("KIRISH", "CHIQISH")
+    last_action_by_emp_date = {}
 
     try:
         while position < max_records:
@@ -363,24 +421,16 @@ def fetch_logs_from_turnstile(
             payload = {"AcsEventCond": cond}
 
             try:
-                res = session.post(url, json=payload, timeout=4)
-                if res.status_code == 401 and position == 0:
-                    www_auth = (res.headers.get("WWW-Authenticate") or "").lower()
-                    if "basic" in www_auth:
-                        session.auth = HTTPBasicAuth(clean_user, clean_pass)
-                        res = session.post(url, json=payload, timeout=4)
-                    if res.status_code == 401 and "lock" not in (res.text or "").lower():
-                        base_url = f"http://{device.ip_address.strip()}:{device.port}"
-                        session.auth = None
-                        if _try_hikvision_session_login(session, base_url, clean_user, clean_pass, timeout=4):
-                            res = session.post(url, json=payload, timeout=4)
-                        else:
-                            session.auth = HTTPDigestAuth(clean_user, clean_pass)
+                res = _session_isapi_call(
+                    session, "POST", url, clean_user, clean_pass, allow_fallback=(position == 0), json=payload, timeout=4
+                )
                 # Ba'zi eski proshivkalar timeReverseOrder ni qabul qilmasa, oddiy tartibda qayta so'raymiz
                 if res.status_code != 200 and res.status_code != 401 and use_reverse_order and position == 0:
                     use_reverse_order = False
                     cond.pop("timeReverseOrder", None)
-                    res = session.post(url, json={"AcsEventCond": cond}, timeout=4)
+                    res = _session_isapi_call(
+                        session, "POST", url, clean_user, clean_pass, allow_fallback=False, json={"AcsEventCond": cond}, timeout=4
+                    )
 
                 if res.status_code == 401:
                     result["error"] = _format_401_message(res)
@@ -400,7 +450,7 @@ def fetch_logs_from_turnstile(
                 new_logs_to_create = []
 
                 for item in info_list:
-                    emp_no_raw = item.get("employeeNoString")
+                    emp_no_raw = item.get("employeeNoString") or item.get("employeeNo") or item.get("cardNo")
                     event_time_str = item.get("time")
                     item_name = str(item.get("name", "")).strip()
 
@@ -433,17 +483,34 @@ def fetch_logs_from_turnstile(
                         )
                         emp_map[emp_no] = emp
 
-                    # Harakat yo'nalishini aniqlash
-                    if device.direction == "KIRISH":
-                        action = "KIRISH"
-                    elif device.direction == "CHIQISH":
-                        action = "CHIQISH"
+                    # Harakat yo'nalishini aniqlash (KIRISH / CHIQISH / UNIVERSAL)
+                    ts_sec = int(event_dt.timestamp())
+                    if device.direction in ("KIRISH", "CHIQISH"):
+                        action = device.direction
                     else:
-                        action = "KIRISH"
+                        att = str(item.get("attendanceStatus") or "").strip().lower()
+                        ev_day = timezone.localtime(event_dt).date()
+                        day_key = (emp.id, ev_day)
+                        if "out" in att:
+                            action = "CHIQISH"
+                        elif "in" in att:
+                            action = "KIRISH"
+                        elif (emp.id, ts_sec) in existing_by_emp_ts:
+                            action = existing_by_emp_ts[(emp.id, ts_sec)]
+                        else:
+                            prev_act = last_action_by_emp_date.get(day_key)
+                            if prev_act is None:
+                                prev_log = AccessLog.objects.filter(
+                                    employee=emp, timestamp__date=ev_day, timestamp__lt=event_dt
+                                ).order_by("-timestamp").first()
+                                prev_act = prev_log.action if prev_log else None
+                            action = "CHIQISH" if prev_act == "KIRISH" else "KIRISH"
+                        last_action_by_emp_date[day_key] = action
 
-                    key = (emp.id, int(event_dt.timestamp()), action)
+                    key = (emp.id, ts_sec, action)
                     if key not in existing_keys:
                         existing_keys.add(key)
+                        existing_by_emp_ts[(emp.id, ts_sec)] = action
                         new_logs_to_create.append(
                             AccessLog(
                                 employee=emp,
@@ -461,8 +528,8 @@ def fetch_logs_from_turnstile(
                 if new_logs_to_create:
                     AccessLog.objects.bulk_create(new_logs_to_create)
 
-                status_str = acs_data.get("responseStatusStrg", "")
-                if status_str != "MORE" and len(info_list) < batch_size:
+                status_str = str(acs_data.get("responseStatusStrg", "")).upper()
+                if status_str in ("OK", "NO MATCH") or (status_str != "MORE" and len(info_list) < batch_size):
                     break
                 position += len(info_list)
 
@@ -522,7 +589,7 @@ def remote_door_control(device: TurnstileDevice, cmd: str = "open") -> Tuple[boo
     Turniket eshigini masofadan boshqarish.
     cmd variantlari: 'open' (ochish), 'close' (yopish), 'alwaysOpen' (doimiy ochiq), 'alwaysClose' (bloklash).
     """
-    url = f"http://{device.ip_address.strip()}:{device.port}/ISAPI/AccessControl/RemoteControl/door/{device.door_number}"
+    url = f"{_device_base_url(device.ip_address, device.port)}/ISAPI/AccessControl/RemoteControl/door/{device.door_number}"
     xml_data = f"<RemoteControlDoor><cmd>{cmd}</cmd></RemoteControlDoor>"
 
     cmd_labels = {
@@ -553,7 +620,7 @@ def remote_door_control(device: TurnstileDevice, cmd: str = "open") -> Tuple[boo
 
 def sync_device_time(device: TurnstileDevice) -> Tuple[bool, str]:
     """Turniket apparat soatini server vaqti bilan to'g'irlash (ISAPI System/time)."""
-    url = f"http://{device.ip_address.strip()}:{device.port}/ISAPI/System/time"
+    url = f"{_device_base_url(device.ip_address, device.port)}/ISAPI/System/time"
 
     now = timezone.localtime(timezone.now())
     now_str = now.isoformat(timespec="seconds")
