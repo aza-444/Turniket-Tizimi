@@ -33,6 +33,8 @@ from .hikvision_service import (
     remote_door_control,
     test_terminal_connection,
     sync_device_time,
+    start_historical_backfill_async,
+    get_backfill_status,
 )
 from .attendance_calculator import (
     calculate_daily_attendance,
@@ -1237,6 +1239,7 @@ def turnstile_device_list(request):
         "total_devices": len(devices),
         "online_count": online_count,
         "total_logs_count": total_logs_count,
+        "backfill_status": get_backfill_status(),
         "current_page": "turnstiles",
     })
 
@@ -1347,9 +1350,18 @@ def turnstile_sync_device_view(request, pk):
         messages_list.append(f"Xodimlar: {imported} ta yangi qo'shildi")
 
     if sync_type in ("logs", "both"):
-        log_res = fetch_logs_from_turnstile(device, days_back=None)
-        saved = log_res.get("saved", 0)
-        messages_list.append(f"Loglar: {saved} ta yangi o'tish yuklandi")
+        days_val = request.POST.get("days", "60").strip()
+        days = int(days_val) if days_val.isdigit() else 60
+        if days > 7:
+            started = start_historical_backfill_async(days_back=days, device_id=device.id)
+            if started:
+                messages_list.append(f"Loglar ({days} kun): orqa fonda to'liq yuklash boshlandi")
+            else:
+                messages_list.append("Loglar yuklanishi allaqachon jarayonda")
+        else:
+            log_res = fetch_logs_from_turnstile(device, days_back=days)
+            saved = log_res.get("saved", 0)
+            messages_list.append(f"Loglar: {saved} ta yangi o'tish yuklandi")
 
     device.last_sync_time = timezone.now()
     device.save(update_fields=["last_sync_time"])
@@ -1361,9 +1373,22 @@ def turnstile_sync_device_view(request, pk):
 @security_required
 @require_POST
 def turnstile_sync_all_logs_view(request):
-    """Barcha turniketlardan loglarni bir bosishda tezkor yuklash."""
+    """Barcha turniketlardan loglarni tezkor yoki to'liq tarixiy (orqa fonda) yuklash."""
     days_val = request.POST.get("days", "").strip()
     days = int(days_val) if days_val.isdigit() else None
+
+    if days is not None and days > 7:
+        started = start_historical_backfill_async(days_back=days)
+        if started:
+            messages.success(
+                request,
+                f"Turniketlardan oxirgi {days} kunlik barcha loglarni to'liq yuklash orqa fonda boshlandi! "
+                "20–40 soniyadan keyin sahifani yangilang (F5).",
+            )
+        else:
+            messages.info(request, "Barcha loglarni yuklash jarayoni allaqachon ishlayapti. Biroz kuting va sahifani yangilang.")
+        return redirect(request.META.get("HTTP_REFERER", "access_log_list"))
+
     res = sync_all_turnstile_logs(days_back=days)
     total_saved = res.get("total_saved", 0)
     if total_saved > 0:

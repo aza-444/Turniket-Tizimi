@@ -440,29 +440,73 @@ def sync_employees_from_turnstiles(device_id: Optional[int] = None, respect_cool
 def fetch_logs_from_turnstile(
     device: TurnstileDevice,
     days_back: Optional[int] = None,
-    max_records: int = 50000,
+    max_records: int = 100000,
+    start_override: Optional[datetime] = None,
+    end_override: Optional[datetime] = None,
+    send_telegram: Optional[bool] = None,
 ) -> Dict:
     """
     Turniket xotirasidagi o'tish loglarini (AcsEvent) yuklab,
     AccessLog jadvaliga tezkor saqlash.
-    days_back ko'rsatilmasa, avtomatik ravishda so'nggi yuklangan log vaqtidan
-    boshlab (inkremental) yuklaydi. Agar baza bo'sh bo'lsa, oxirgi 60 kunlik tarixni yuklaydi.
+    - days_back ko'rsatilmasa, inkremental rejimda so'nggi logdan boshlab yuklaydi.
+    - days_back > 7 bo'lsa, Hikvision apparat limitlaridan o'tish uchun avtomatik
+      7 kunlik bo'laklarga (chunk) bo'lib to'liq yuklaydi.
     """
+    now_local = timezone.localtime(timezone.now())
+
+    # Agar katta davr so'ralgan bo'lsa (> 7 kun), 7 kunlik bo'laklarga bo'lib yuklaymiz
+    if start_override is None and end_override is None and days_back is not None and days_back > 7:
+        total_res = {
+            "device": device.name,
+            "ip": device.ip_address,
+            "found": 0,
+            "saved": 0,
+            "skipped": 0,
+            "error": None,
+        }
+        chunk_end = (now_local + timedelta(days=1)).replace(hour=23, minute=59, second=59, microsecond=0)
+        target_start = (now_local - timedelta(days=days_back)).replace(hour=0, minute=0, second=0, microsecond=0)
+        chunk_days = 7
+
+        while chunk_end > target_start:
+            chunk_start = max(target_start, (chunk_end - timedelta(days=chunk_days)).replace(hour=0, minute=0, second=0, microsecond=0))
+            sub = fetch_logs_from_turnstile(
+                device,
+                days_back=None,
+                max_records=max_records,
+                start_override=chunk_start,
+                end_override=chunk_end,
+                send_telegram=False,
+            )
+            total_res["found"] += sub.get("found", 0)
+            total_res["saved"] += sub.get("saved", 0)
+            total_res["skipped"] += sub.get("skipped", 0)
+            if sub.get("error"):
+                # 401 yoki tarmoq uzilishida to'xtaymiz
+                total_res["error"] = sub["error"]
+                break
+            chunk_end = chunk_start - timedelta(seconds=1)
+        return total_res
+
     url = f"{_device_base_url(device.ip_address, device.port)}/ISAPI/AccessControl/AcsEvent?format=json"
 
-    now_local = timezone.localtime(timezone.now())
-    if days_back is not None:
+    if start_override is not None and end_override is not None:
+        start_dt = start_override
+        end_dt = end_override
+    elif days_back is not None:
         start_dt = (now_local - timedelta(days=days_back)).replace(hour=0, minute=0, second=0, microsecond=0)
+        end_dt = (now_local + timedelta(days=1)).replace(hour=23, minute=59, second=59, microsecond=0)
     else:
         # Inkremental rejim: shu qurilmadagi oxirgi yozuvdan 5 daqiqa oldingi vaqtdan boshlash
         latest_log = AccessLog.objects.filter(device=device).order_by("-timestamp").first()
         if latest_log and latest_log.timestamp:
             start_dt = timezone.localtime(latest_log.timestamp) - timedelta(minutes=5)
         else:
-            # Agar umuman log bo'lmasa, oxirgi 60 kunlik barcha tarixni yuklash
-            start_dt = (now_local - timedelta(days=60)).replace(hour=0, minute=0, second=0, microsecond=0)
+            # Agar umuman log bo'lmasa, so'nggi 7 kunni tezkor yuklaymiz (qolganini backfill oladi)
+            start_dt = (now_local - timedelta(days=7)).replace(hour=0, minute=0, second=0, microsecond=0)
+        end_dt = (now_local + timedelta(days=1)).replace(hour=23, minute=59, second=59, microsecond=0)
 
-    end_dt = (now_local + timedelta(days=1)).replace(hour=23, minute=59, second=59, microsecond=0)
+    should_send_tg = (days_back is None and start_override is None) if send_telegram is None else bool(send_telegram)
     start_str = start_dt.isoformat(timespec="seconds")
     end_str = end_dt.isoformat(timespec="seconds")
 
@@ -486,6 +530,7 @@ def fetch_logs_from_turnstile(
     existing_by_emp_ts = {}
     for emp_id, ts, act in AccessLog.objects.filter(
         timestamp__gte=start_dt - timedelta(minutes=10),
+        timestamp__lte=end_dt + timedelta(minutes=10),
     ).values_list("employee_id", "timestamp", "action"):
         ts_sec = int(ts.timestamp())
         existing_keys.add((emp_id, ts_sec, act))
@@ -515,15 +560,23 @@ def fetch_logs_from_turnstile(
             payload = {"AcsEventCond": cond}
 
             try:
-                res = _session_isapi_call(
-                    session, "POST", url, clean_user, clean_pass, allow_fallback=(position == 0), json=payload, timeout=4
-                )
+                res = None
+                for attempt in range(2):
+                    try:
+                        res = _session_isapi_call(
+                            session, "POST", url, clean_user, clean_pass, allow_fallback=(position == 0 and attempt == 0), json=payload, timeout=8
+                        )
+                        break
+                    except requests.exceptions.Timeout:
+                        if attempt == 1:
+                            raise
+                        time.sleep(0.5)
                 # Ba'zi eski proshivkalar timeReverseOrder ni qabul qilmasa, oddiy tartibda qayta so'raymiz
                 if res.status_code != 200 and res.status_code != 401 and use_reverse_order and position == 0:
                     use_reverse_order = False
                     cond.pop("timeReverseOrder", None)
                     res = _session_isapi_call(
-                        session, "POST", url, clean_user, clean_pass, allow_fallback=False, json={"AcsEventCond": cond}, timeout=4
+                        session, "POST", url, clean_user, clean_pass, allow_fallback=False, json={"AcsEventCond": cond}, timeout=8
                     )
 
                 if res.status_code == 401:
@@ -625,16 +678,17 @@ def fetch_logs_from_turnstile(
 
                 if new_logs_to_create:
                     created_logs = AccessLog.objects.bulk_create(new_logs_to_create)
-                    try:
-                        from .telegram_service import notify_access_logs_async
-                        pic_map = {
-                            log.id: purl
-                            for log, purl in zip(created_logs, new_log_pic_urls)
-                            if getattr(log, "id", None) and purl
-                        }
-                        notify_access_logs_async(created_logs, enforce_recency=True, picture_urls=pic_map)
-                    except Exception as tg_exc:
-                        logger.debug("Telegram notify xatosi: %s", tg_exc)
+                    if should_send_tg:
+                        try:
+                            from .telegram_service import notify_access_logs_async
+                            pic_map = {
+                                log.id: purl
+                                for log, purl in zip(created_logs, new_log_pic_urls)
+                                if getattr(log, "id", None) and purl
+                            }
+                            notify_access_logs_async(created_logs, enforce_recency=True, picture_urls=pic_map)
+                        except Exception as tg_exc:
+                            logger.debug("Telegram notify xatosi: %s", tg_exc)
 
                 status_str = str(acs_data.get("responseStatusStrg", "")).upper()
                 if status_str in ("OK", "NO MATCH") or (status_str != "MORE" and len(info_list) < batch_size):
@@ -650,9 +704,85 @@ def fetch_logs_from_turnstile(
     return result
 
 
+_backfill_lock = threading.Lock()
+_backfill_status = {
+    "running": False,
+    "days_back": 0,
+    "saved": 0,
+    "found": 0,
+    "finished_at": None,
+    "error": "",
+}
+
+
+def get_backfill_status() -> dict:
+    return dict(_backfill_status)
+
+
+def start_historical_backfill_async(days_back: int = 90, device_id: Optional[int] = None) -> bool:
+    """
+    Katta davrdagi (30/60/90/365 kunlik) turniket loglarini HTTP so'rovni bloklamasdan
+    orqa fonda 7 kunlik bo'laklarga bo'lib to'liq yuklaydi.
+    """
+    with _backfill_lock:
+        if _backfill_status["running"]:
+            return False
+        _backfill_status.update({
+            "running": True,
+            "days_back": days_back,
+            "saved": 0,
+            "found": 0,
+            "finished_at": None,
+            "error": "",
+        })
+
+    def _worker():
+        from django.db import close_old_connections
+        try:
+            close_old_connections()
+            devices = TurnstileDevice.objects.filter(is_active=True)
+            if device_id:
+                devices = devices.filter(id=device_id)
+            total_saved = 0
+            total_found = 0
+            errors = []
+            for dev in devices:
+                if not (dev.password or ""):
+                    continue
+                res = fetch_logs_from_turnstile(dev, days_back=days_back, max_records=100000, send_telegram=False)
+                total_saved += res.get("saved", 0)
+                total_found += res.get("found", 0)
+                if res.get("error"):
+                    errors.append(f"{dev.name}: {res['error']}")
+                else:
+                    dev.last_status = "ONLINE (200 OK)"
+                    dev.last_sync_time = timezone.now()
+                    dev.save(update_fields=["last_status", "last_sync_time"])
+            with _backfill_lock:
+                _backfill_status["saved"] = total_saved
+                _backfill_status["found"] = total_found
+                _backfill_status["error"] = "; ".join(errors)
+                _backfill_status["finished_at"] = timezone.localtime(timezone.now()).strftime("%d.%m.%Y %H:%M:%S")
+            logger.info("[TARIXIY YUKLASH] %d kunlik backfill tugadi: %d ta topildi, %d ta yangi saqlandi.", days_back, total_found, total_saved)
+        except Exception as exc:
+            logger.error("[TARIXIY YUKLASH] Xatolik: %s", exc)
+            with _backfill_lock:
+                _backfill_status["error"] = str(exc)
+        finally:
+            with _backfill_lock:
+                _backfill_status["running"] = False
+            try:
+                close_old_connections()
+            except Exception:
+                pass
+
+    threading.Thread(target=_worker, daemon=True, name="TurnstileHistoricalBackfill").start()
+    return True
+
+
 def sync_all_turnstile_logs(
     days_back: Optional[int] = None,
-    max_per_device: int = 50000,
+    max_per_device: int = 100000,
     respect_cooldown: bool = False,
 ) -> Dict:
     """Barcha faol turniketlardan loglarni tezkor va xatosiz yuklash."""
@@ -901,12 +1031,26 @@ def start_background_auto_sync(interval_seconds: int = 60):
         )
         cycle = 0
         offline_ips = set()
+        initial_backfill_checked = False
 
         while _auto_sync_running:
             cycle += 1
             any_offline = False
             try:
                 close_old_connections()
+
+                # Birinchi siklda bazada eski tarix (kamida 7 kundan oldingi loglar) yo'qligini tekshiramiz;
+                # agar yo'q bo'lsa, avtomatik 60 kunlik barcha turniket loglarini orqa fonda yuklaymiz!
+                if not initial_backfill_checked:
+                    initial_backfill_checked = True
+                    try:
+                        cutoff = timezone.now() - timedelta(days=7)
+                        has_old_logs = AccessLog.objects.filter(timestamp__lt=cutoff).exists()
+                        if not has_old_logs and TurnstileDevice.objects.filter(is_active=True).exclude(password="").exists():
+                            logger.info("[AVTO-SINXRONIZATSIYA] Bazada eski loglar topilmadi — 60 kunlik avtomatik yuklash boshlanmoqda...")
+                            start_historical_backfill_async(days_back=60)
+                    except Exception as bf_exc:
+                        logger.debug("Auto backfill tekshiruvida xato: %s", bf_exc)
 
                 # Tarmoq uzilib qayta ulangan qurilmalarni aniqlash
                 emp_res = None
