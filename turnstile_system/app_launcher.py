@@ -16,20 +16,56 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
+import winreg
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, Tuple
+from xml.sax.saxutils import escape as xml_escape
 
 PORT = int(os.environ.get("TURNSTILE_PORT", "8008"))
 INSTALL_DIR = Path(os.environ.get("TURNSTILE_INSTALL_DIR", r"C:\TurniketTizimi"))
 TASK_NAME = "TurniketTizimiServer"
+CREATE_NO_WINDOW = 0x08000000
+DETACHED_PROCESS = 0x00000008
+CREATE_NEW_PROCESS_GROUP = 0x00000200
 
 IS_FROZEN = getattr(sys, "frozen", False)
 BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 APP_DATA_DIR = Path(sys.executable).resolve().parent if IS_FROZEN else Path(__file__).resolve().parent
+
+
+def _decode_bytes(data: bytes) -> str:
+    if not data:
+        return ""
+    try:
+        return data.decode("utf-8")
+    except Exception:
+        pass
+    for enc in ("oem", "cp866", "mbcs", "cp1251"):
+        try:
+            text = data.decode(enc)
+            if enc in ("oem", "cp866") and any("\u2500" <= ch <= "\u259f" for ch in text):
+                continue
+            return text
+        except Exception:
+            continue
+    return data.decode("utf-8", errors="replace")
+
+
+def _run_quiet(cmd) -> Tuple[int, str, str]:
+    """GUI (--noconsole) jarayonidan konsolsiz xavfsiz buyruq bajarish."""
+    res = subprocess.run(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0,
+    )
+    return res.returncode, _decode_bytes(res.stdout).strip(), _decode_bytes(res.stderr).strip()
 
 
 def setup_logging() -> logging.Logger:
@@ -140,18 +176,50 @@ def create_desktop_shortcut():
         )
 
 
+def _write_registry_autostart(exe_cmd: str) -> Optional[str]:
+    """Windows Registry Run kalitiga avto-start yozadi (HKLM yoki HKCU)."""
+    for hive, hive_name in ((winreg.HKEY_LOCAL_MACHINE, "HKLM"), (winreg.HKEY_CURRENT_USER, "HKCU")):
+        try:
+            key = winreg.CreateKeyEx(
+                hive,
+                r"Software\Microsoft\Windows\CurrentVersion\Run",
+                0,
+                winreg.KEY_SET_VALUE,
+            )
+            with key:
+                winreg.SetValueEx(key, TASK_NAME, 0, winreg.REG_SZ, exe_cmd)
+            return hive_name
+        except Exception:
+            continue
+    return None
+
+
+def _remove_registry_autostart():
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            with winreg.OpenKey(
+                hive,
+                r"Software\Microsoft\Windows\CurrentVersion\Run",
+                0,
+                winreg.KEY_SET_VALUE,
+            ) as key:
+                winreg.DeleteValue(key, TASK_NAME)
+        except Exception:
+            pass
+
+
 def _perform_install_steps(logger: logging.Logger, report: Callable[[int, str], None]):
     """O'rnatishning barcha bosqichlarini aniq tushuntirish bilan bajaradi."""
     report(10, "[1/6] Eski jarayonlar va 8008-port tekshirilmoqda...")
     my_pid = os.getpid()
-    stop_ps = f"""
-Stop-ScheduledTask -TaskName "{TASK_NAME}" -ErrorAction SilentlyContinue
-Get-Process -Name "TurniketTizimi" -ErrorAction SilentlyContinue | Where-Object {{ $_.Id -ne {my_pid} }} | Stop-Process -Force -ErrorAction SilentlyContinue
-Get-NetTCPConnection -LocalPort {PORT} -State Listen -ErrorAction SilentlyContinue | ForEach-Object {{
-    if ($_.OwningProcess -ne {my_pid}) {{ Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }}
-}}
-"""
-    subprocess.run(["powershell", "-NoProfile", "-Command", stop_ps], capture_output=True)
+    _run_quiet(["schtasks.exe", "/End", "/TN", TASK_NAME])
+    stop_ps = (
+        f"Get-Process -Name 'TurniketTizimi' -ErrorAction SilentlyContinue | "
+        f"Where-Object {{ $_.Id -ne {my_pid} }} | Stop-Process -Force -ErrorAction SilentlyContinue; "
+        f"Get-NetTCPConnection -LocalPort {PORT} -State Listen -ErrorAction SilentlyContinue | "
+        f"ForEach-Object {{ if ($_.OwningProcess -ne {my_pid}) {{ Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }} }}"
+    )
+    _run_quiet(["powershell", "-NoProfile", "-Command", stop_ps])
     report(20, "  -> Eski jarayonlar tozalandi.")
 
     report(30, f"[2/6] Dastur fayllari {INSTALL_DIR} papkasiga joylanmoqda...")
@@ -186,39 +254,98 @@ Get-NetTCPConnection -LocalPort {PORT} -State Listen -ErrorAction SilentlyContin
     report(65, f"[4/6] Windows avto-start xizmati ({TASK_NAME}) o'rnatilmoqda...")
     exe_to_run = str(target_exe) if IS_FROZEN else sys.executable
     arg_to_run = "--background" if IS_FROZEN else f'"{Path(__file__).resolve()}" --background'
+    full_run_cmd = f'"{exe_to_run}" {arg_to_run}'
 
-    ps_script = f"""
-$ErrorActionPreference = "Stop"
-$Action = New-ScheduledTaskAction -Execute "{exe_to_run}" -Argument '{arg_to_run}' -WorkingDirectory "{INSTALL_DIR}"
-$Trigger = New-ScheduledTaskTrigger -AtStartup
-$Principal = New-ScheduledTaskPrincipal -UserId "NT AUTHORITY\\SYSTEM" -LogonType ServiceAccount -RunLevel Highest
-$Settings = New-ScheduledTaskSettingsSet -Hidden -DontStopIfGoingOnBatteries -AllowStartIfOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
-Unregister-ScheduledTask -TaskName "{TASK_NAME}" -Confirm:$false -ErrorAction SilentlyContinue
-Register-ScheduledTask -TaskName "{TASK_NAME}" -Action $Action -Trigger $Trigger -Principal $Principal -Settings $Settings -Force | Out-Null
-Start-ScheduledTask -TaskName "{TASK_NAME}"
+    task_created = False
+    task_errors = []
+
+    # 1-usul: Universal XML orqali SYSTEM (S-1-5-18) AtStartup vazifasi (barcha tillardagi Windows'da ishlaydi)
+    xml_content = f"""<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers>
+    <BootTrigger>
+      <Enabled>true</Enabled>
+    </BootTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>S-1-5-18</UserId>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>true</Hidden>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <RestartOnFailure>
+      <Interval>PT1M</Interval>
+      <Count>999</Count>
+    </RestartOnFailure>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{xml_escape(exe_to_run)}</Command>
+      <Arguments>{xml_escape(arg_to_run)}</Arguments>
+      <WorkingDirectory>{xml_escape(str(INSTALL_DIR))}</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
 """
-    res = subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script],
-        capture_output=True,
-        text=True,
-    )
-    if res.returncode != 0:
-        err_detail = (res.stderr or res.stdout or "Noma'lum xato").strip()
-        logger.error("ScheduledTask xatosi: %s", err_detail)
-        raise RuntimeError(f"Windows avto-start vazifasini yaratib bo'lmadi: {err_detail}")
-    report(78, "  -> Kompyuter yonganda avtomatik ishlash xizmati ulandi (AtStartup + RestartOnFailure).")
+    tmp_xml = None
+    try:
+        with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False, encoding="utf-16") as tf:
+            tf.write(xml_content)
+            tmp_xml = tf.name
+        rc, out, err = _run_quiet(["schtasks.exe", "/Create", "/TN", TASK_NAME, "/XML", tmp_xml, "/F"])
+        if rc == 0:
+            task_created = True
+            report(74, "  -> Windows SYSTEM avto-start vazifasi (AtStartup + RestartOnFailure) yaratildi.")
+        else:
+            task_errors.append(f"XML/SYSTEM (rc={rc}): {err or out}")
+    except Exception as e:
+        task_errors.append(f"XML xatosi: {e}")
+    finally:
+        if tmp_xml and os.path.exists(tmp_xml):
+            try:
+                os.unlink(tmp_xml)
+            except Exception:
+                pass
+
+    # 2-usul: Agar SYSTEM vazifasi ruxsat bermasa, joriy foydalanuvchi uchun ONLOGON vazifasi
+    if not task_created:
+        rc2, out2, err2 = _run_quiet([
+            "schtasks.exe", "/Create", "/TN", TASK_NAME,
+            "/TR", full_run_cmd, "/SC", "ONLOGON", "/RL", "HIGHEST", "/F",
+        ])
+        if rc2 == 0:
+            task_created = True
+            report(74, "  -> Foydalanuvchi tizimga kirganda avto-start vazifasi yaratildi (ONLOGON).")
+        else:
+            task_errors.append(f"ONLOGON (rc={rc2}): {err2 or out2}")
+
+    # 3-usul: Qo'shimcha himoya — Registry Run kalitiga ham yozib qo'yamiz
+    reg_hive = _write_registry_autostart(full_run_cmd)
+    if reg_hive:
+        report(78, f"  -> Registry ({reg_hive}\\...\\Run) avto-start kaliti qo'shildi.")
+    elif not task_created:
+        detail = " | ".join(task_errors) or "Ruxsat yetarli emas"
+        logger.error("Avto-start xatosi: %s", detail)
+        raise RuntimeError(f"Windows avto-startini o'rnatib bo'lmadi: {detail}")
 
     report(82, f"[5/6] Firewall {PORT}-porti ochilmoqda va Ish stoliga yorliq qo'yilmoqda...")
-    fw = subprocess.run(
-        [
-            "netsh", "advfirewall", "firewall", "add", "rule",
-            f"name=TurniketTizimi {PORT}", "dir=in", "action=allow",
-            "protocol=TCP", f"localport={PORT}",
-        ],
-        capture_output=True,
-        text=True,
-    )
-    if fw.returncode != 0:
+    rc_fw, out_fw, err_fw = _run_quiet([
+        "netsh", "advfirewall", "firewall", "add", "rule",
+        f"name=TurniketTizimi {PORT}", "dir=in", "action=allow",
+        "protocol=TCP", f"localport={PORT}",
+    ])
+    if rc_fw != 0:
         report(86, "  -> Ogohlantirish: Firewall qoidasini qo'shib bo'lmadi (mahalliy kirish ishlayveradi).")
     else:
         report(86, f"  -> Firewall {PORT}-porti ochildi.")
@@ -229,12 +356,29 @@ Start-ScheduledTask -TaskName "{TASK_NAME}"
     except Exception as e:
         report(90, f"  -> Ogohlantirish: Ish stoli yorlig'i yaratilmadi ({e}).")
 
-    report(93, "[6/6] Server ishga tushishi kutilmoqda...")
+    report(93, "[6/6] Server fon xizmati ishga tushirilmoqda...")
+    if task_created:
+        _run_quiet(["schtasks.exe", "/Run", "/TN", TASK_NAME])
+
     server_up = False
-    for _ in range(30):
+    for attempt in range(30):
         if is_port_open(PORT):
             server_up = True
             break
+        # Agar 2 soniyada Task Scheduler orqali ko'tarilmasa, bevosita fon jarayonini ishga tushiramiz
+        if attempt == 4:
+            try:
+                cmd_bg = [exe_to_run, "--background"] if IS_FROZEN else [exe_to_run, str(Path(__file__).resolve()), "--background"]
+                subprocess.Popen(
+                    cmd_bg,
+                    cwd=str(INSTALL_DIR),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW) if os.name == "nt" else 0,
+                )
+            except Exception as pop_err:
+                logger.warning("Bevosita fon ishga tushirishda xato: %s", pop_err)
         time.sleep(0.5)
 
     if not server_up:
@@ -372,17 +516,15 @@ def install_service(logger: logging.Logger, silent: bool = False):
     """Tizimni C:\\TurniketTizimi ga o'rnatib, Windows yonganda avto-start xizmatini sozlaydi."""
     if not is_admin() and IS_FROZEN:
         args_list = " ".join(sys.argv[1:])
-        res = subprocess.run(
+        rc, _, _ = _run_quiet(
             [
                 "powershell",
                 "-NoProfile",
                 "-Command",
                 f'Start-Process -FilePath "{sys.executable}" -ArgumentList "{args_list}" -Verb RunAs -Wait',
-            ],
-            capture_output=True,
-            text=True,
+            ]
         )
-        if res.returncode != 0 and not silent:
+        if rc != 0 and not silent:
             try:
                 ctypes.windll.user32.MessageBoxW(
                     0,
@@ -422,26 +564,20 @@ def install_service(logger: logging.Logger, silent: bool = False):
 
 def uninstall_service(logger: logging.Logger):
     if not is_admin() and IS_FROZEN:
-        subprocess.run(
+        _run_quiet(
             [
                 "powershell",
                 "-NoProfile",
                 "-Command",
                 f'Start-Process -FilePath "{sys.executable}" -ArgumentList "--uninstall" -Verb RunAs -Wait',
-            ],
-            capture_output=True,
+            ]
         )
         return
 
-    ps_script = f"""
-Stop-ScheduledTask -TaskName "{TASK_NAME}" -ErrorAction SilentlyContinue
-Unregister-ScheduledTask -TaskName "{TASK_NAME}" -Confirm:$false -ErrorAction SilentlyContinue
-"""
-    subprocess.run(["powershell", "-NoProfile", "-Command", ps_script], capture_output=True)
-    subprocess.run(
-        ["netsh", "advfirewall", "firewall", "delete", "rule", f"name=TurniketTizimi {PORT}"],
-        capture_output=True,
-    )
+    _run_quiet(["schtasks.exe", "/End", "/TN", TASK_NAME])
+    _run_quiet(["schtasks.exe", "/Delete", "/TN", TASK_NAME, "/F"])
+    _remove_registry_autostart()
+    _run_quiet(["netsh", "advfirewall", "firewall", "delete", "rule", f"name=TurniketTizimi {PORT}"])
     logger.info("Avto-start xizmati o'chirildi.")
 
 
