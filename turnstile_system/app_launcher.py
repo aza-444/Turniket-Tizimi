@@ -208,8 +208,25 @@ def _remove_registry_autostart():
             pass
 
 
+def _task_exists() -> bool:
+    rc, _, _ = _run_quiet(["schtasks.exe", "/Query", "/TN", TASK_NAME])
+    return rc == 0
+
+
 def _perform_install_steps(logger: logging.Logger, report: Callable[[int, str], None]):
     """O'rnatishning barcha bosqichlarini aniq tushuntirish bilan bajaradi."""
+    _orig_report = report
+
+    def report(pct: int, msg: str):  # noqa: F811 — jurnalni ham C:\TurniketTizimi\logs\install.log ga yozadi
+        _orig_report(pct, msg)
+        try:
+            log_dir = INSTALL_DIR / "logs"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            with open(log_dir / "install.log", "a", encoding="utf-8") as fh:
+                fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} [{pct}%] {msg}\n")
+        except Exception:
+            pass
+
     report(10, "[1/6] Eski jarayonlar va 8008-port tekshirilmoqda...")
     my_pid = os.getpid()
     my_ppid = os.getppid()
@@ -266,6 +283,7 @@ def _perform_install_steps(logger: logging.Logger, report: Callable[[int, str], 
     full_run_cmd = f'"{exe_to_run}" {arg_to_run}'
 
     task_created = False
+    boot_task = False
     task_errors = []
 
     # 1-usul: Universal XML orqali SYSTEM (S-1-5-18) AtStartup vazifasi (barcha tillardagi Windows'da ishlaydi)
@@ -313,13 +331,15 @@ def _perform_install_steps(logger: logging.Logger, report: Callable[[int, str], 
             tf.write(xml_content)
             tmp_xml = tf.name
         rc, out, err = _run_quiet(["schtasks.exe", "/Create", "/TN", TASK_NAME, "/XML", tmp_xml, "/F"])
-        if rc == 0:
-            task_created = True
-            report(74, "  -> Windows SYSTEM avto-start vazifasi (AtStartup + RestartOnFailure) yaratildi.")
+        if rc == 0 and _task_exists():
+            task_created = boot_task = True
+            report(74, "  -> Windows SYSTEM avto-start vazifasi (AtStartup + RestartOnFailure) yaratildi va tekshirildi.")
         else:
-            task_errors.append(f"XML/SYSTEM (rc={rc}): {err or out}")
+            task_errors.append(f"1-usul XML/SYSTEM (rc={rc}): {err or out or 'vazifa topilmadi'}")
+            report(70, f"  -> 1-usul (XML) ishlamadi: {err or out or 'vazifa topilmadi'}")
     except Exception as e:
-        task_errors.append(f"XML xatosi: {e}")
+        task_errors.append(f"1-usul XML xatosi: {e}")
+        report(70, f"  -> 1-usul (XML) ishlamadi: {e}")
     finally:
         if tmp_xml and os.path.exists(tmp_xml):
             try:
@@ -327,17 +347,49 @@ def _perform_install_steps(logger: logging.Logger, report: Callable[[int, str], 
             except Exception:
                 pass
 
-    # 2-usul: Agar SYSTEM vazifasi ruxsat bermasa, joriy foydalanuvchi uchun ONLOGON vazifasi
+    # 2-usul: oddiy schtasks ONSTART + SYSTEM (kompyuter yoqilganda, hech kim kirmasa ham)
     if not task_created:
         rc2, out2, err2 = _run_quiet([
+            "schtasks.exe", "/Create", "/TN", TASK_NAME, "/TR", full_run_cmd,
+            "/SC", "ONSTART", "/RU", "SYSTEM", "/RL", "HIGHEST", "/F",
+        ])
+        if rc2 == 0 and _task_exists():
+            task_created = boot_task = True
+            report(74, "  -> Windows SYSTEM avto-start vazifasi (ONSTART) yaratildi va tekshirildi.")
+        else:
+            task_errors.append(f"2-usul ONSTART (rc={rc2}): {err2 or out2 or 'vazifa topilmadi'}")
+            report(71, f"  -> 2-usul (ONSTART) ishlamadi: {err2 or out2 or 'vazifa topilmadi'}")
+
+    # 3-usul: PowerShell ScheduledTasks moduli (S-1-5-18, AtStartup)
+    if not task_created:
+        ps_reg = (
+            f"$a = New-ScheduledTaskAction -Execute '{exe_to_run}' -Argument '{arg_to_run}' -WorkingDirectory '{INSTALL_DIR}'; "
+            f"$t = New-ScheduledTaskTrigger -AtStartup; "
+            f"$p = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest; "
+            f"$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable "
+            f"-ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1); "
+            f"Register-ScheduledTask -TaskName '{TASK_NAME}' -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null"
+        )
+        rc3, out3, err3 = _run_quiet(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_reg])
+        if _task_exists():
+            task_created = boot_task = True
+            report(74, "  -> Windows SYSTEM avto-start vazifasi (PowerShell AtStartup) yaratildi va tekshirildi.")
+        else:
+            task_errors.append(f"3-usul PowerShell (rc={rc3}): {err3 or out3 or 'vazifa topilmadi'}")
+            report(72, f"  -> 3-usul (PowerShell) ishlamadi: {(err3 or out3 or 'vazifa topilmadi')[:300]}")
+
+    # 4-usul: Agar SYSTEM vazifasi ruxsat bermasa, foydalanuvchi tizimga kirganda (ONLOGON)
+    if not task_created:
+        rc4, out4, err4 = _run_quiet([
             "schtasks.exe", "/Create", "/TN", TASK_NAME,
             "/TR", full_run_cmd, "/SC", "ONLOGON", "/RL", "HIGHEST", "/F",
         ])
-        if rc2 == 0:
+        if rc4 == 0 and _task_exists():
             task_created = True
             report(74, "  -> Foydalanuvchi tizimga kirganda avto-start vazifasi yaratildi (ONLOGON).")
         else:
-            task_errors.append(f"ONLOGON (rc={rc2}): {err2 or out2}")
+            task_errors.append(f"4-usul ONLOGON (rc={rc4}): {err4 or out4 or 'vazifa topilmadi'}")
+            report(73, f"  -> 4-usul (ONLOGON) ishlamadi: {err4 or out4 or 'vazifa topilmadi'}")
 
     # 3-usul: Qo'shimcha himoya — Registry Run kalitiga ham yozib qo'yamiz
     reg_hive = _write_registry_autostart(full_run_cmd)
@@ -347,6 +399,9 @@ def _perform_install_steps(logger: logging.Logger, report: Callable[[int, str], 
         detail = " | ".join(task_errors) or "Ruxsat yetarli emas"
         logger.error("Avto-start xatosi: %s", detail)
         raise RuntimeError(f"Windows avto-startini o'rnatib bo'lmadi: {detail}")
+    if not boot_task:
+        report(79, "  -> DIQQAT: Kompyuter yoqilganda (tizimga kirmasdan) avto-start sozlanmadi; "
+                   "server faqat foydalanuvchi tizimga kirganda ishga tushadi.")
 
     report(82, f"[5/6] Firewall {PORT}-porti ochilmoqda va Ish stoliga yorliq qo'yilmoqda...")
     rc_fw, out_fw, err_fw = _run_quiet([
