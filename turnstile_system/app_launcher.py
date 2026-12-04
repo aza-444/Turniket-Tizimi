@@ -177,6 +177,50 @@ def create_desktop_shortcut():
         )
 
 
+def _remove_desktop_shortcut():
+    """Ish stolidagi Turniket Tizimi yorlig'ini o'chiradi."""
+    for desktop in (
+        Path(os.environ.get("PUBLIC", r"C:\Users\Public")) / "Desktop",
+        Path.home() / "Desktop",
+    ):
+        try:
+            url_file = desktop / "Turniket Tizimi.url"
+            if url_file.exists():
+                url_file.unlink()
+        except Exception:
+            pass
+
+
+_UNINSTALL_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\TurniketTizimi"
+
+
+def _register_windows_uninstaller(target_exe: Path) -> Optional[str]:
+    """Windows 'Apps & Features' / 'Программы и компоненты' ro'yxatiga o'chirish yozuvini qo'shadi."""
+    for hive, hive_name in ((winreg.HKEY_LOCAL_MACHINE, "HKLM"), (winreg.HKEY_CURRENT_USER, "HKCU")):
+        try:
+            with winreg.CreateKeyEx(hive, _UNINSTALL_REG_PATH, 0, winreg.KEY_SET_VALUE) as key:
+                winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "Turniket Tizimi")
+                winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "Aziz B")
+                winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, "1.0")
+                winreg.SetValueEx(key, "InstallLocation", 0, winreg.REG_SZ, str(INSTALL_DIR))
+                winreg.SetValueEx(key, "UninstallString", 0, winreg.REG_SZ, f'"{target_exe}" --uninstall')
+                winreg.SetValueEx(key, "DisplayIcon", 0, winreg.REG_SZ, str(target_exe))
+                winreg.SetValueEx(key, "NoModify", 0, winreg.REG_DWORD, 1)
+                winreg.SetValueEx(key, "NoRepair", 0, winreg.REG_DWORD, 1)
+            return hive_name
+        except Exception:
+            continue
+    return None
+
+
+def _unregister_windows_uninstaller():
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            winreg.DeleteKey(hive, _UNINSTALL_REG_PATH)
+        except Exception:
+            pass
+
+
 def _write_registry_autostart(exe_cmd: str) -> Optional[str]:
     """Windows Registry Run kalitiga avto-start yozadi (HKLM yoki HKCU)."""
     for hive, hive_name in ((winreg.HKEY_LOCAL_MACHINE, "HKLM"), (winreg.HKEY_CURRENT_USER, "HKCU")):
@@ -532,6 +576,18 @@ def _perform_install_steps(logger: logging.Logger, report: Callable[[int, str], 
     except Exception as e:
         report(90, f"  -> Ogohlantirish: Ish stoli yorlig'i yaratilmadi ({e}).")
 
+    try:
+        uninstall_bat = INSTALL_DIR / "Ochirish.bat"
+        uninstall_bat.write_text(
+            '@echo off\r\n"%~dp0TurniketTizimi.exe" --uninstall\r\n',
+            encoding="utf-8",
+        )
+        uninst_hive = _register_windows_uninstaller(target_exe)
+        if uninst_hive:
+            report(91, f"  -> O'chirish (Ochirish.bat va Windows Apps & Features [{uninst_hive}]) sozlandi.")
+    except Exception as e:
+        logger.debug("Uninstaller yozishda ogohlantirish: %s", e)
+
     report(93, "[6/6] Server fon xizmati ishga tushirilmoqda...")
     if task_created:
         _run_quiet(["schtasks.exe", "/Run", "/TN", TASK_NAME])
@@ -780,16 +836,69 @@ def install_service(logger: logging.Logger, silent: bool = False):
                 pass
 
 
-def uninstall_service(logger: logging.Logger):
+def uninstall_service(logger: logging.Logger, silent: bool = False):
+    """Turniket Tizimini kompyuterdan to'liq o'chiradi (avto-start, firewall, yorliq va dastur papkasi)."""
     if not is_admin() and IS_FROZEN:
-        _run_elevated_and_wait(sys.executable, "--uninstall")
+        args_list = " ".join(sys.argv[1:]) or "--uninstall"
+        _run_elevated_and_wait(sys.executable, args_list)
         return
 
+    if not silent:
+        try:
+            ans = ctypes.windll.user32.MessageBoxW(
+                0,
+                "Turniket Tizimini kompyuterdan to'liq o'chirmoqchimisiz?\n\n"
+                "Avto-start xizmati, Firewall qoidasi, Ish stoli yorlig'i va C:\\TurniketTizimi papkasi o'chiriladi.",
+                "Turniket Tizimi — O'chirish",
+                0x24,  # MB_YESNO | MB_ICONQUESTION
+            )
+            if ans != 6:  # IDYES
+                return
+        except Exception:
+            pass
+
+    _stop_existing_install_processes(PORT, INSTALL_DIR)
     _run_quiet(["schtasks.exe", "/End", "/TN", TASK_NAME])
     _run_quiet(["schtasks.exe", "/Delete", "/TN", TASK_NAME, "/F"])
     _remove_registry_autostart()
+    _unregister_windows_uninstaller()
+    _remove_desktop_shortcut()
     _run_quiet(["netsh", "advfirewall", "firewall", "delete", "rule", f"name=TurniketTizimi {PORT}"])
-    logger.info("Avto-start xizmati o'chirildi.")
+
+    for handler in list(logging.getLogger().handlers):
+        try:
+            handler.close()
+            logging.getLogger().removeHandler(handler)
+        except Exception:
+            pass
+
+    if INSTALL_DIR.exists() and len(INSTALL_DIR.resolve().parts) >= 2:
+        try:
+            os.chdir(tempfile.gettempdir())
+        except Exception:
+            pass
+        try:
+            subprocess.Popen(
+                f'cmd.exe /c ping -n 3 127.0.0.1 >nul & rmdir /s /q "{INSTALL_DIR}"',
+                cwd=tempfile.gettempdir(),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW) if os.name == "nt" else 0,
+            )
+        except Exception:
+            pass
+
+    if not silent:
+        try:
+            ctypes.windll.user32.MessageBoxW(
+                0,
+                "Turniket Tizimi kompyuterdan to'liq o'chirildi!",
+                "Turniket Tizimi — O'chirish",
+                0x40,  # MB_ICONINFORMATION
+            )
+        except Exception:
+            pass
 
 
 def run_server(background: bool = False):
@@ -843,7 +952,7 @@ def main():
         install_service(logger, silent="--silent" in args)
     elif "--uninstall" in args:
         logger = setup_logging()
-        uninstall_service(logger)
+        uninstall_service(logger, silent="--silent" in args)
     elif "--background" in args:
         run_server(background=True)
     else:
