@@ -53,8 +53,8 @@
                     <li><hr class="dropdown-divider"></li>
                     <li>
                         <form action="{% url 'turnstile_sync_all_logs' %}" method="post">
-                            {% csrf_token %}<input type="hidden" name="days" value="365">
-                            <button type="submit" class="dropdown-item fw-semibold text-primary"><i class="fa-solid fa-cloud-arrow-down me-2"></i>To'liq baza (365 kun)</button>
+                            {% csrf_token %}<input type="hidden" name="days" value="0">
+                            <button type="submit" class="dropdown-item fw-semibold text-primary"><i class="fa-solid fa-cloud-arrow-down me-2"></i>Turniketdagi BARCHA loglar</button>
                         </form>
                     </li>
                 </ul>

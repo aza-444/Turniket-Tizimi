@@ -1259,8 +1259,8 @@ def turnstile_device_create(request):
                 dev.model_name = info.get("model", "")
                 dev.serial_number = info.get("serialNumber", "")
                 dev.save()
-                start_historical_backfill_async(days_back=60, device_id=dev.id)
-                messages.success(request, f"«{dev.name}» muvaffaqiyatli qo'shildi, aloqa o'rnatildi va 60 kunlik loglar orqa fonda yuklanmoqda!")
+                start_historical_backfill_async(days_back=0, device_id=dev.id)
+                messages.success(request, f"«{dev.name}» muvaffaqiyatli qo'shildi, aloqa o'rnatildi va turniketdagi BARCHA loglar orqa fonda yuklanmoqda!")
             else:
                 messages.warning(request, f"«{dev.name}» qo'shildi, lekin qurilma bilan aloqa yo'q: {msg}")
             return redirect("turnstile_device_list")
@@ -1292,8 +1292,8 @@ def turnstile_device_edit(request, pk):
             dev.save()
             if is_ok:
                 if not AccessLog.objects.filter(device=dev, timestamp__lt=timezone.now() - timedelta(days=7)).exists():
-                    start_historical_backfill_async(days_back=60, device_id=dev.id)
-                    messages.success(request, f"«{dev.name}» sozlamalari yangilandi, aloqa o'rnatildi va 60 kunlik loglar orqa fonda yuklanmoqda!")
+                    start_historical_backfill_async(days_back=0, device_id=dev.id)
+                    messages.success(request, f"«{dev.name}» sozlamalari yangilandi, aloqa o'rnatildi va turniketdagi BARCHA loglar orqa fonda yuklanmoqda!")
                 else:
                     messages.success(request, f"«{dev.name}» sozlamalari yangilandi va aloqa o'rnatildi!")
             else:
@@ -1355,12 +1355,13 @@ def turnstile_sync_device_view(request, pk):
         messages_list.append(f"Xodimlar: {imported} ta yangi qo'shildi")
 
     if sync_type in ("logs", "both"):
-        days_val = request.POST.get("days", "60").strip()
-        days = int(days_val) if days_val.isdigit() else 60
-        if days > 7:
+        days_val = request.POST.get("days", "0").strip()
+        days = int(days_val) if days_val.isdigit() else 0
+        if days == 0 or days > 7:
             started = start_historical_backfill_async(days_back=days, device_id=device.id)
             if started:
-                messages_list.append(f"Loglar ({days} kun): orqa fonda to'liq yuklash boshlandi")
+                label = "BARCHA tarixiy loglar" if days == 0 else f"oxirgi {days} kun"
+                messages_list.append(f"Loglar ({label}): orqa fonda to'liq yuklash boshlandi")
             else:
                 messages_list.append("Loglar yuklanishi allaqachon jarayonda")
         else:
@@ -1382,13 +1383,14 @@ def turnstile_sync_all_logs_view(request):
     days_val = request.POST.get("days", "").strip()
     days = int(days_val) if days_val.isdigit() else None
 
-    if days is not None and days > 7:
+    if days is not None and (days == 0 or days > 7):
         started = start_historical_backfill_async(days_back=days)
         if started:
+            period_txt = "turniket xotirasidagi BARCHA loglarni" if days == 0 else f"oxirgi {days} kunlik barcha loglarni"
             messages.success(
                 request,
-                f"Turniketlardan oxirgi {days} kunlik barcha loglarni to'liq yuklash orqa fonda boshlandi! "
-                "20–40 soniyadan keyin sahifani yangilang (F5).",
+                f"Turniketlardan {period_txt} to'liq yuklash orqa fonda boshlandi! "
+                "Biroz kutib sahifani yangilang (F5).",
             )
         else:
             messages.info(request, "Barcha loglarni yuklash jarayoni allaqachon ishlayapti. Biroz kuting va sahifani yangilang.")

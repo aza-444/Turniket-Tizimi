@@ -454,8 +454,9 @@ def fetch_logs_from_turnstile(
     """
     now_local = timezone.localtime(timezone.now())
 
-    # Agar katta davr so'ralgan bo'lsa (> 7 kun), 7 kunlik bo'laklarga bo'lib yuklaymiz
-    if start_override is None and end_override is None and days_back is not None and days_back > 7:
+    # Agar katta davr so'ralgan bo'lsa (> 7 kun yoki 0 = turniketdagi barcha tarix),
+    # Hikvision apparat limitlaridan o'tish uchun 7 kunlik bo'laklarga bo'lib to'liq yuklaymiz
+    if start_override is None and end_override is None and days_back is not None and (days_back > 7 or days_back == 0):
         total_res = {
             "device": device.name,
             "ip": device.ip_address,
@@ -465,8 +466,10 @@ def fetch_logs_from_turnstile(
             "error": None,
         }
         chunk_end = (now_local + timedelta(days=1)).replace(hour=23, minute=59, second=59, microsecond=0)
-        target_start = (now_local - timedelta(days=days_back)).replace(hour=0, minute=0, second=0, microsecond=0)
+        effective_days = 1095 if days_back == 0 else days_back  # 0 => 3 yilgacha barcha mavjud loglar
+        target_start = (now_local - timedelta(days=effective_days)).replace(hour=0, minute=0, second=0, microsecond=0)
         chunk_days = 7
+        empty_chunks_in_row = 0
 
         while chunk_end > target_start:
             chunk_start = max(target_start, (chunk_end - timedelta(days=chunk_days)).replace(hour=0, minute=0, second=0, microsecond=0))
@@ -478,13 +481,21 @@ def fetch_logs_from_turnstile(
                 end_override=chunk_end,
                 send_telegram=False,
             )
-            total_res["found"] += sub.get("found", 0)
+            found_now = sub.get("found", 0)
+            total_res["found"] += found_now
             total_res["saved"] += sub.get("saved", 0)
             total_res["skipped"] += sub.get("skipped", 0)
             if sub.get("error"):
                 # 401 yoki tarmoq uzilishida to'xtaymiz
                 total_res["error"] = sub["error"]
                 break
+            if found_now == 0:
+                empty_chunks_in_row += 1
+                # Agar ketma-ket 4 hafta (28 kun) hech qanday log topilmasa, turniket xotirasi tugagan deb to'xtaymiz
+                if days_back == 0 and empty_chunks_in_row >= 4:
+                    break
+            else:
+                empty_chunks_in_row = 0
             chunk_end = chunk_start - timedelta(seconds=1)
         return total_res
 
@@ -719,10 +730,10 @@ def get_backfill_status() -> dict:
     return dict(_backfill_status)
 
 
-def start_historical_backfill_async(days_back: int = 90, device_id: Optional[int] = None) -> bool:
+def start_historical_backfill_async(days_back: int = 0, device_id: Optional[int] = None) -> bool:
     """
-    Katta davrdagi (30/60/90/365 kunlik) turniket loglarini HTTP so'rovni bloklamasdan
-    orqa fonda 7 kunlik bo'laklarga bo'lib to'liq yuklaydi.
+    Turniket xotirasidagi barcha (days_back=0) yoki belgilangan davrdagi loglarni
+    HTTP so'rovni bloklamasdan orqa fonda 7 kunlik bo'laklarga bo'lib to'liq yuklaydi.
     """
     with _backfill_lock:
         if _backfill_status["running"]:
@@ -1051,11 +1062,11 @@ def start_background_auto_sync(interval_seconds: int = 60):
                             backfilled_device_ids.add(dev.id)
                             if not has_old:
                                 logger.info(
-                                    "[AVTO-SINXRONIZATSIYA] %s (%s) uchun eski loglar topilmadi — 60 kunlik avtomatik yuklash boshlanmoqda...",
+                                    "[AVTO-SINXRONIZATSIYA] %s (%s) uchun eski loglar topilmadi — turniketdagi BARCHA loglarni avtomatik yuklash boshlanmoqda...",
                                     dev.name,
                                     dev.ip_address,
                                 )
-                                start_historical_backfill_async(days_back=60, device_id=dev.id)
+                                start_historical_backfill_async(days_back=0, device_id=dev.id)
                                 break
                 except Exception as bf_exc:
                     logger.debug("Auto backfill tekshiruvida xato: %s", bf_exc)
