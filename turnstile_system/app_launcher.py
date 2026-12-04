@@ -225,6 +225,10 @@ def _perform_install_steps(logger: logging.Logger, report: Callable[[int, str], 
         f"ForEach-Object {{ if ($skip -notcontains $_.OwningProcess) {{ Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }} }}"
     )
     _run_quiet(["powershell", "-NoProfile", "-Command", stop_ps])
+    for _ in range(10):
+        if not is_port_open(PORT):
+            break
+        time.sleep(0.5)
     report(20, "  -> Eski jarayonlar tozalandi.")
 
     report(30, f"[2/6] Dastur fayllari {INSTALL_DIR} papkasiga joylanmoqda...")

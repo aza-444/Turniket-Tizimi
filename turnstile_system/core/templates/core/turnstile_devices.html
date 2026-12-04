@@ -141,6 +141,9 @@
                             <small class="text-muted d-block">{{ t.last_sync }}:</small>
                             <span class="small text-dark">{{ dev.last_sync_time|date:"d.m.Y H:i:s"|default:"—" }}</span>
                         </div>
+                        <div class="col-12">
+                            <small class="text-muted">Login: <strong class="text-dark">{{ dev.username }}</strong> | Parol: {% if dev.password %}<span class="text-dark">{{ dev.password|length }} ta belgi</span>{% else %}<span class="text-danger fw-semibold">kiritilmagan!</span>{% endif %}</small>
+                        </div>
                         <div class="col-12 mt-2">
                             <div class="alert alert-light border py-2 px-3 mb-0 small d-flex justify-content-between align-items-center">
                                 <span><i class="fa-solid fa-circle-info text-primary me-1"></i> {{ t.connection_status }}:</span>

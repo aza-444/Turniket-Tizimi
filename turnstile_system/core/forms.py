@@ -63,9 +63,21 @@ class TurnstileDeviceForm(forms.ModelForm):
             "name": forms.TextInput(attrs={"class": "form-control", "placeholder": "Masalan: Asosiy kirish turniketi"}),
             "ip_address": forms.TextInput(attrs={"class": "form-control", "placeholder": "192.168.1.10"}),
             "port": forms.NumberInput(attrs={"class": "form-control", "placeholder": "80"}),
-            "username": forms.TextInput(attrs={"class": "form-control", "placeholder": "admin", "autocomplete": "off"}),
+            "username": forms.TextInput(attrs={
+                "class": "form-control",
+                "placeholder": "admin",
+                "autocomplete": "off",
+                "readonly": "readonly",
+                "onfocus": "this.removeAttribute('readonly');",
+            }),
             "password": forms.PasswordInput(
-                attrs={"class": "form-control", "placeholder": "Turniket paroli", "autocomplete": "new-password"},
+                attrs={
+                    "class": "form-control",
+                    "placeholder": "Turniket paroli",
+                    "autocomplete": "new-password",
+                    "readonly": "readonly",
+                    "onfocus": "this.removeAttribute('readonly');",
+                },
                 render_value=True,
             ),
             "direction": forms.Select(attrs={"class": "form-select"}),
