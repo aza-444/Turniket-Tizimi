@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta, time
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import JsonResponse
 from django.contrib import messages
+from django.core.paginator import Paginator
 from django.db.models import Q, Count, Min
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -16,11 +17,11 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 
 from .models import (
-    Department, Employee, AccessLog, UserProfile, TurnstileDevice, WorkSchedule,
+    Department, Employee, AccessLog, UserProfile, TurnstileDevice, WorkSchedule, TelegramBotSettings,
 )
 from .forms import (
     EmployeeForm, DepartmentForm, AccessLogForm, UserCreateForm, UserEditForm,
-    TurnstileDeviceForm, WorkScheduleForm,
+    TurnstileDeviceForm, WorkScheduleForm, TelegramBotSettingsForm,
 )
 from .decorators import admin_required, hr_required, security_required
 from .hikvision_service import (
@@ -37,6 +38,19 @@ from .attendance_calculator import (
     calculate_daily_attendance,
     calculate_employee_attendance_report,
     _compute_daily_metrics_from_logs,
+    get_local_date_range_bounds,
+)
+from .export_import_service import (
+    export_report_to_excel,
+    export_report_to_pdf,
+    export_logs_to_excel,
+    export_logs_to_pdf,
+    import_logs_from_excel,
+)
+from .telegram_service import (
+    notify_access_logs_async,
+    send_test_telegram_message,
+    discover_telegram_chats,
 )
 
 
@@ -374,9 +388,10 @@ def scan_card(request):
     action = "CHIQISH" if (last_log and last_log.action == "KIRISH") else "KIRISH"
     now = timezone.now()
 
-    AccessLog.objects.create(employee=employee, action=action, timestamp=now)
+    log = AccessLog.objects.create(employee=employee, action=action, timestamp=now)
+    notify_access_logs_async([log], enforce_recency=False)
 
-    is_late = action == "KIRISH" and now.time() > employee.work_start
+    is_late = action == "KIRISH" and timezone.localtime(now).time() > employee.effective_work_start
 
     return JsonResponse({
         "success": True,
@@ -430,7 +445,8 @@ def quick_register(request):
 
     # Avtomatik kirish
     now = timezone.now()
-    AccessLog.objects.create(employee=employee, action="KIRISH", timestamp=now)
+    log = AccessLog.objects.create(employee=employee, action="KIRISH", timestamp=now)
+    notify_access_logs_async([log], enforce_recency=False)
 
     return JsonResponse({
         "success": True,
@@ -447,29 +463,58 @@ def quick_register(request):
 # ║                 KIRISH/CHIQISH JURNALI                   ║
 # ╚═══════════════════════════════════════════════════════════╝
 
-@login_required
-def access_log_list(request):
-    """Barcha kirish/chiqish yozuvlari — sana va qidiruv filtri."""
-    filter_date = request.GET.get("date", "")
+def _build_filtered_logs_queryset(request):
+    """Jurnal sahifasi va Excel/PDF eksport uchun umumiy filtrlangan queryset."""
+    today = timezone.localtime(timezone.now()).date()
+    mode = request.GET.get("mode", "").strip().lower()
+    single_date_str = request.GET.get("date", "").strip()
+    start_date_str = request.GET.get("start_date", "").strip()
+    end_date_str = request.GET.get("end_date", "").strip()
     query = request.GET.get("q", "").strip()
-    action_filter = request.GET.get("action", "")
+    action_filter = request.GET.get("action", "").strip()
+    device_id = request.GET.get("device", "").strip()
+    department_id = request.GET.get("department", "").strip()
 
-    if filter_date:
-        try:
-            selected_date = datetime.strptime(filter_date, "%Y-%m-%d").date()
-        except ValueError:
-            selected_date = date.today()
-    else:
-        selected_date = date.today()
+    show_all = (mode == "all")
+    start_date = None
+    end_date = None
 
-    logs = AccessLog.objects.filter(
-        timestamp__date=selected_date,
-    ).select_related("employee", "employee__department")
+    if not show_all:
+        if start_date_str or end_date_str:
+            try:
+                start_date = datetime.strptime(start_date_str, "%Y-%m-%d").date() if start_date_str else today - timedelta(days=30)
+            except ValueError:
+                start_date = today - timedelta(days=30)
+            try:
+                end_date = datetime.strptime(end_date_str, "%Y-%m-%d").date() if end_date_str else today
+            except ValueError:
+                end_date = today
+        elif single_date_str:
+            try:
+                start_date = datetime.strptime(single_date_str, "%Y-%m-%d").date()
+            except ValueError:
+                start_date = today
+            end_date = start_date
+        else:
+            # Standart: so'nggi 7 kunlik loglar (foydalanuvchi baza loglarini darhol ko'rishi uchun)
+            start_date = today - timedelta(days=7)
+            end_date = today
+
+        if start_date > end_date:
+            start_date, end_date = end_date, start_date
+
+    logs = AccessLog.objects.select_related("employee", "employee__department", "device")
+
+    if not show_all and start_date and end_date:
+        start_dt, end_dt = get_local_date_range_bounds(start_date, end_date)
+        logs = logs.filter(timestamp__gte=start_dt, timestamp__lte=end_dt)
 
     if query:
         log_filter = (
             Q(employee__full_name__icontains=query)
             | Q(employee__tab_number__icontains=query)
+            | Q(employee__card_uid__icontains=query)
+            | Q(note__icontains=query)
         )
         if query.isdigit():
             log_filter |= Q(employee__id=int(query))
@@ -478,13 +523,118 @@ def access_log_list(request):
     if action_filter in ("KIRISH", "CHIQISH"):
         logs = logs.filter(action=action_filter)
 
-    return render(request, "core/access_logs.html", {
-        "logs": logs.order_by("-timestamp"),
-        "selected_date": selected_date,
+    if device_id.isdigit():
+        logs = logs.filter(device_id=int(device_id))
+
+    if department_id.isdigit():
+        logs = logs.filter(employee__department_id=int(department_id))
+
+    logs = logs.order_by("-timestamp")
+    period_label = (
+        "Barcha baza loglari"
+        if show_all
+        else f"{start_date.strftime('%d.%m.%Y')} — {end_date.strftime('%d.%m.%Y')}"
+    )
+
+    return {
+        "logs": logs,
+        "show_all": show_all,
+        "start_date": start_date,
+        "end_date": end_date,
+        "selected_date": end_date or today,
         "query": query,
         "action_filter": action_filter,
+        "selected_device": device_id,
+        "selected_department": department_id,
+        "period_label": period_label,
+    }
+
+
+@login_required
+def access_log_list(request):
+    """Barcha kirish/chiqish yozuvlari — sana oralig'i, barcha baza loglari, qurilma va qidiruv filtri."""
+    ctx = _build_filtered_logs_queryset(request)
+    logs_qs = ctx["logs"]
+
+    per_page_raw = request.GET.get("per_page", "100")
+    per_page = int(per_page_raw) if per_page_raw.isdigit() and int(per_page_raw) in (50, 100, 200, 500) else 100
+
+    paginator = Paginator(logs_qs, per_page)
+    page_number = request.GET.get("page", 1)
+    page_obj = paginator.get_page(page_number)
+
+    total_db_logs = AccessLog.objects.count()
+    devices = TurnstileDevice.objects.all().order_by("name")
+    departments = Department.objects.all().order_by("name")
+
+    # Sahifalash havolalari uchun query string (page parametrini olib tashlab)
+    qs_params = request.GET.copy()
+    qs_params.pop("page", None)
+    query_string = qs_params.urlencode()
+
+    return render(request, "core/access_logs.html", {
+        "logs": page_obj,
+        "page_obj": page_obj,
+        "filtered_count": paginator.count,
+        "total_db_logs": total_db_logs,
+        "show_all": ctx["show_all"],
+        "start_date": ctx["start_date"],
+        "end_date": ctx["end_date"],
+        "selected_date": ctx["selected_date"],
+        "query": ctx["query"],
+        "action_filter": ctx["action_filter"],
+        "selected_device": ctx["selected_device"],
+        "selected_department": ctx["selected_department"],
+        "period_label": ctx["period_label"],
+        "devices": devices,
+        "departments": departments,
+        "per_page": per_page,
+        "query_string": query_string,
         "current_page": "logs",
     })
+
+
+@login_required
+def access_logs_export_excel(request):
+    """Filtrlangan jurnal loglarini Excel (.xlsx) fayl sifatida yuklab olish."""
+    ctx = _build_filtered_logs_queryset(request)
+    subtitle = f"Davr: {ctx['period_label']} | Jami: {ctx['logs'].count()} ta yozuv"
+    return export_logs_to_excel(ctx["logs"], subtitle=subtitle)
+
+
+@login_required
+def access_logs_export_pdf(request):
+    """Filtrlangan jurnal loglarini PDF (.pdf) fayl sifatida yuklab olish."""
+    ctx = _build_filtered_logs_queryset(request)
+    subtitle = f"Davr: {ctx['period_label']}"
+    return export_logs_to_pdf(ctx["logs"], subtitle=subtitle)
+
+
+@hr_required
+@require_POST
+def access_logs_import_excel(request):
+    """Excel (.xlsx) yoki CSV (.csv) fayldan kirish/chiqish loglarini bazaga import qilish."""
+    uploaded = request.FILES.get("excel_file")
+    if not uploaded:
+        messages.error(request, "Iltimos, Excel (.xlsx) yoki CSV faylni tanlang!")
+        return redirect("access_log_list")
+
+    res = import_logs_from_excel(uploaded)
+    imported = res.get("imported", 0)
+    skipped = res.get("skipped", 0)
+    errs = res.get("errors", [])
+
+    if imported > 0:
+        messages.success(
+            request,
+            f"Import yakunlandi: {imported} ta yangi log qo'shildi, {skipped} ta dublikat/o'tkazib yuborildi.",
+        )
+    elif errs:
+        messages.error(request, "Import xatosi: " + " | ".join(errs[:3]))
+    else:
+        messages.info(request, f"Yangi yozuv topilmadi ({skipped} ta mavjud yozuv o'tkazib yuborildi).")
+
+    return redirect("access_log_list")
 
 
 # ╔═══════════════════════════════════════════════════════════╗
@@ -533,6 +683,7 @@ def attendance_add(request, pk):
         log.employee = employee
         log.is_manual = True
         log.save()
+        notify_access_logs_async([log], enforce_recency=False)
         messages.success(request, "Yozuv muvaffaqiyatli qo'shildi!")
     else:
         messages.error(request, "Xatolik! Ma'lumotlarni tekshiring.")
@@ -585,29 +736,36 @@ def attendance_delete_log(request, pk, log_id):
 # ║                     HISOBOTLAR                           ║
 # ╚═══════════════════════════════════════════════════════════╝
 
-@hr_required
-def reports(request):
-    """Davomat hisoboti — sana oralig'i, bo'lim va xodim qidiruvi bo'yicha."""
+def _build_report_context(request):
+    """Hisobot sahifasi hamda Excel/PDF eksport uchun umumiy davomat hisob-kitobi."""
     start_date_str = request.GET.get("start_date", "")
     end_date_str = request.GET.get("end_date", "")
     department_id = request.GET.get("department", "")
     query = request.GET.get("q", "").strip()
+    status_filter = request.GET.get("status", "").strip().lower()
 
-    today = date.today()
+    today = timezone.localtime(timezone.now()).date()
 
     try:
-        start_date = datetime.strptime(start_date_str, "%Y-%m-%d").date() if start_date_str else today - timedelta(days=30)
+        start_date = datetime.strptime(start_date_str, "%Y-%m-%d").date() if start_date_str else today.replace(day=1)
     except ValueError:
-        start_date = today - timedelta(days=30)
+        start_date = today.replace(day=1)
 
     try:
         end_date = datetime.strptime(end_date_str, "%Y-%m-%d").date() if end_date_str else today
     except ValueError:
         end_date = today
 
+    if start_date > end_date:
+        start_date, end_date = end_date, start_date
+
     emp_qs = Employee.objects.filter(is_active=True).select_related("department", "schedule")
-    if department_id:
-        emp_qs = emp_qs.filter(department_id=department_id)
+    department_name = "Barcha bo'limlar"
+    if department_id and department_id.isdigit():
+        emp_qs = emp_qs.filter(department_id=int(department_id))
+        dept_obj = Department.objects.filter(id=int(department_id)).first()
+        if dept_obj:
+            department_name = dept_obj.name
     if query:
         q_filter = Q(full_name__icontains=query) | Q(tab_number__icontains=query)
         if query.isdigit():
@@ -625,15 +783,16 @@ def reports(request):
             if (start_date + timedelta(days=i)).weekday() < 5
         )
 
-    # Barcha xodimlar loglarini bitta tezkor SQL so'rov bilan yuklaymiz
+    # Barcha xodimlar loglarini bitta tezkor SQL so'rov bilan lokal vaqt chegarasida yuklaymiz
     emp_ids = [e.id for e in employees]
     logs_by_emp = {eid: [] for eid in emp_ids}
     if emp_ids and effective_end >= start_date:
+        start_dt, end_dt = get_local_date_range_bounds(start_date, effective_end)
         all_logs = (
             AccessLog.objects.filter(
                 employee_id__in=emp_ids,
-                timestamp__date__gte=start_date,
-                timestamp__date__lte=effective_end,
+                timestamp__gte=start_dt,
+                timestamp__lte=end_dt,
             )
             .select_related("device")
             .order_by("timestamp")
@@ -649,20 +808,71 @@ def reports(request):
             end_date,
             prefetched_logs=logs_by_emp.get(emp.id, []),
         )
+        if status_filter == "present" and rep["work_days"] == 0:
+            continue
+        if status_filter == "absent" and rep["work_days"] > 0:
+            continue
         report_data.append(rep)
 
-    departments = Department.objects.all()
+    # Umumiy yig'indi ko'rsatkichlar
+    total_present_emps = sum(1 for r in report_data if r["work_days"] > 0)
+    total_absent_emps = sum(1 for r in report_data if r["work_days"] == 0)
+    total_late_sum = sum(r["late_days"] for r in report_data)
+    total_seconds_sum = sum(r.get("total_worked_seconds", 0) for r in report_data)
+    summary_hours = f"{total_seconds_sum // 3600}:{(total_seconds_sum % 3600) // 60:02d}"
 
-    return render(request, "core/reports.html", {
+    return {
         "report_data": report_data,
         "start_date": start_date,
         "end_date": end_date,
         "total_work_days": total_work_days,
-        "departments": departments,
+        "department_name": department_name,
         "selected_department": department_id,
         "query": query,
+        "status_filter": status_filter,
+        "total_present_emps": total_present_emps,
+        "total_absent_emps": total_absent_emps,
+        "total_late_sum": total_late_sum,
+        "summary_hours": summary_hours,
+    }
+
+
+@hr_required
+def reports(request):
+    """Davomat hisoboti — sana oralig'i, bo'lim va xodim qidiruvi bo'yicha."""
+    ctx = _build_report_context(request)
+    departments = Department.objects.all()
+    ctx.update({
+        "departments": departments,
         "current_page": "reports",
     })
+    return render(request, "core/reports.html", ctx)
+
+
+@hr_required
+def reports_export_excel(request):
+    """Davomat hisobotini Excel (.xlsx) formatda yuklab olish."""
+    ctx = _build_report_context(request)
+    return export_report_to_excel(
+        ctx["report_data"],
+        ctx["start_date"],
+        ctx["end_date"],
+        ctx["total_work_days"],
+        department_name=ctx["department_name"],
+    )
+
+
+@hr_required
+def reports_export_pdf(request):
+    """Davomat hisobotini PDF (.pdf) formatda yuklab olish."""
+    ctx = _build_report_context(request)
+    return export_report_to_pdf(
+        ctx["report_data"],
+        ctx["start_date"],
+        ctx["end_date"],
+        ctx["total_work_days"],
+        department_name=ctx["department_name"],
+    )
 
 
 # ╔═══════════════════════════════════════════════════════════╗
@@ -835,6 +1045,7 @@ def ivms_event_webhook(request):
         is_manual=False,
         note=f"{device_name} orqali",
     )
+    notify_access_logs_async([log], enforce_recency=False)
 
     return JsonResponse({
         "status": "success",
@@ -1286,6 +1497,76 @@ def work_schedule_delete(request, pk):
         schedule.delete()
         messages.success(request, f"«{name}» ish jadvali tizimdan o'chirildi!")
     return redirect("work_schedule_list")
+
+
+# ╔═══════════════════════════════════════════════════════════╗
+# ║                TELEGRAM BOT SOZLAMALARI                   ║
+# ╚═══════════════════════════════════════════════════════════╝
+
+@admin_required
+def telegram_settings_view(request):
+    """Turniket kirish/chiqish xabarlarini Telegram botga yuborish sozlamalari."""
+    settings_obj = TelegramBotSettings.get_solo()
+
+    if request.method == "POST":
+        form = TelegramBotSettingsForm(request.POST, instance=settings_obj)
+        if form.is_valid():
+            saved = form.save()
+            if saved.is_enabled and not saved.bot_token:
+                messages.warning(request, "Sozlamalar saqlandi, lekin Bot Token kiritilmagan!")
+            elif saved.is_enabled and not saved.get_chat_id_list():
+                messages.warning(request, "Sozlamalar saqlandi, lekin kamida bitta Chat ID kiriting!")
+            else:
+                messages.success(request, "Telegram Bot sozlamalari muvaffaqiyatli saqlandi!")
+            return redirect("telegram_settings")
+    else:
+        form = TelegramBotSettingsForm(instance=settings_obj)
+
+    return render(request, "core/telegram_settings.html", {
+        "form": form,
+        "tg_settings": settings_obj,
+        "chat_id_list": settings_obj.get_chat_id_list(),
+        "current_page": "telegram_settings",
+    })
+
+
+@admin_required
+@require_POST
+def telegram_test_view(request):
+    """Telegram botga sinov xabarini yuborish (POST/AJAX)."""
+    settings_obj = TelegramBotSettings.get_solo()
+    token = request.POST.get("bot_token", "").strip() or settings_obj.bot_token
+    raw_chats = request.POST.get("chat_ids", "").strip()
+    if raw_chats:
+        temp_cfg = TelegramBotSettings(chat_ids=raw_chats)
+        chat_ids = temp_cfg.get_chat_id_list()
+    else:
+        chat_ids = settings_obj.get_chat_id_list()
+
+    ok, msg = send_test_telegram_message(token, chat_ids)
+    if ok:
+        settings_obj.last_sent_at = timezone.now()
+        settings_obj.last_error = ""
+        settings_obj.save(update_fields=["last_sent_at", "last_error", "updated_at"])
+        messages.success(request, msg)
+    else:
+        settings_obj.last_error = msg[:500]
+        settings_obj.save(update_fields=["last_error", "updated_at"])
+        messages.error(request, msg)
+
+    return redirect("telegram_settings")
+
+
+@admin_required
+@require_POST
+def telegram_discover_chats_view(request):
+    """Botga yozgan foydalanuvchi va guruhlarning Chat ID larini aniqlash (AJAX)."""
+    settings_obj = TelegramBotSettings.get_solo()
+    token = request.POST.get("bot_token", "").strip() or settings_obj.bot_token
+    ok, chats, err = discover_telegram_chats(token)
+    if not ok:
+        return JsonResponse({"success": False, "error": err, "chats": []})
+    return JsonResponse({"success": True, "chats": chats})
 
 
 

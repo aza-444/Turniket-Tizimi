@@ -622,7 +622,12 @@ def fetch_logs_from_turnstile(
                         result["skipped"] += 1
 
                 if new_logs_to_create:
-                    AccessLog.objects.bulk_create(new_logs_to_create)
+                    created_logs = AccessLog.objects.bulk_create(new_logs_to_create)
+                    try:
+                        from .telegram_service import notify_access_logs_async
+                        notify_access_logs_async(created_logs, enforce_recency=True)
+                    except Exception as tg_exc:
+                        logger.debug("Telegram notify xatosi: %s", tg_exc)
 
                 status_str = str(acs_data.get("responseStatusStrg", "")).upper()
                 if status_str in ("OK", "NO MATCH") or (status_str != "MORE" and len(info_list) < batch_size):
@@ -884,8 +889,19 @@ def start_background_auto_sync(interval_seconds: int = 60):
                 except Exception:
                     pass
 
+            # Agar Telegram bot yoqilgan bo'lsa, uning tezlik sozlamasini inobatga olamiz
+            effective_interval = interval_seconds
+            try:
+                from .models import TelegramBotSettings
+                tg_cfg = TelegramBotSettings.objects.filter(pk=1).first()
+                if tg_cfg and tg_cfg.is_enabled and tg_cfg.bot_token:
+                    effective_interval = max(5, min(300, int(tg_cfg.sync_interval_seconds or 15)))
+                    _last_sync_info["interval_seconds"] = effective_interval
+            except Exception:
+                pass
+
             # Agar tarmoq uzilgan bo'lsa, tezroq (15 sek) qayta tekshiramiz
-            wait_sec = min(15, interval_seconds) if any_offline else interval_seconds
+            wait_sec = min(15, effective_interval) if any_offline else effective_interval
             for _ in range(max(1, wait_sec // 2)):
                 if not _auto_sync_running:
                     break

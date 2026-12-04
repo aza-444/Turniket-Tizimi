@@ -302,10 +302,14 @@
                 </a>
             </li>
 
-            <!-- Faqat Administrator uchun Foydalanuvchilar va Rollar boshqaruvi -->
+            <!-- Faqat Administrator uchun Boshqaruv bo'limi -->
             {% if request.user.is_superuser or request.user.profile.is_admin %}
             <li class="sidebar-item mt-3 pt-2 border-top border-secondary border-opacity-25">
                 <small class="text-uppercase text-muted fw-bold px-3 d-block mb-1" style="font-size: 0.72rem; letter-spacing: 0.5px;">{{ t.management_section }}</small>
+                <a href="{% url 'telegram_settings' %}" class="sidebar-link {% if current_page == 'telegram_settings' %}active{% endif %}">
+                    <i class="fa-brands fa-telegram text-info"></i>
+                    <span>{{ t.telegram_bot }}</span>
+                </a>
                 <a href="{% url 'user_list' %}" class="sidebar-link {% if current_page == 'users' %}active{% endif %}">
                     <i class="fa-solid fa-user-shield text-warning"></i>
                     <span>{{ t.user_management }}</span>

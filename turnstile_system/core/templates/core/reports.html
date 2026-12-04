@@ -51,7 +51,13 @@
             </h2>
             <p class="text-muted mb-0">{{ t.reports_subtitle }}</p>
         </div>
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{% url 'reports_export_excel' %}?q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}" class="btn btn-success shadow-sm">
+                <i class="fa-solid fa-file-excel me-1"></i>{{ t.export_excel }}
+            </a>
+            <a href="{% url 'reports_export_pdf' %}?q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}" class="btn btn-danger shadow-sm">
+                <i class="fa-solid fa-file-pdf me-1"></i>{{ t.export_pdf }}
+            </a>
             <button type="button" onclick="window.print()" class="btn btn-outline-secondary shadow-sm">
                 <i class="fa-solid fa-print me-1"></i>{{ t.print_btn }}
             </button>
@@ -87,7 +93,7 @@
                 </div>
 
                 <!-- Bo'lim filtri -->
-                <div class="col-12 col-md-3">
+                <div class="col-6 col-md-2">
                     <label for="department" class="form-label fw-semibold text-secondary small">
                         <i class="fa-solid fa-building me-1"></i>{{ t.department }}
                     </label>
@@ -98,6 +104,18 @@
                             {{ dept.name }}
                         </option>
                         {% endfor %}
+                    </select>
+                </div>
+
+                <!-- Davomat holati filtri -->
+                <div class="col-6 col-md-1">
+                    <label for="status_filter" class="form-label fw-semibold text-secondary small">
+                        {{ t.status }}
+                    </label>
+                    <select id="status_filter" name="status" class="form-select">
+                        <option value="" {% if not status_filter %}selected{% endif %}>{{ t.filter_all }}</option>
+                        <option value="present" {% if status_filter == 'present' %}selected{% endif %}>Kelgan</option>
+                        <option value="absent" {% if status_filter == 'absent' %}selected{% endif %}>Kelmagan</option>
                     </select>
                 </div>
 
@@ -115,15 +133,18 @@
     </div>
 
     <!-- Summary (Xulosa ma'lumoti) -->
-    <div class="alert alert-primary bg-primary bg-opacity-10 border-primary border-opacity-25 d-flex flex-wrap align-items-center justify-content-between p-3 mb-4 rounded-3">
+    <div class="alert alert-primary bg-primary bg-opacity-10 border-primary border-opacity-25 d-flex flex-wrap align-items-center justify-content-between gap-2 p-3 mb-4 rounded-3">
         <div class="d-flex align-items-center gap-2">
             <i class="fa-solid fa-circle-info text-primary fs-5"></i>
             <span class="fw-semibold text-dark">
                 {{ t.period_label }}: {{ start_date|date:'d.m.Y' }} — {{ end_date|date:'d.m.Y' }} | {{ t.business_days_label }}: {{ total_work_days }}
             </span>
         </div>
-        <div class="text-muted small">
-            {{ t.employees_count_label }}: <strong class="text-dark">{{ report_data|length }}</strong>
+        <div class="d-flex flex-wrap gap-3 small">
+            <span class="text-muted">{{ t.employees_count_label }}: <strong class="text-dark">{{ report_data|length }}</strong></span>
+            <span class="text-success">Kelgan: <strong>{{ total_present_emps }}</strong></span>
+            <span class="text-danger">Kelmagan: <strong>{{ total_absent_emps }}</strong></span>
+            <span class="text-dark">{{ t.total_hours }}: <strong class="font-monospace">{{ summary_hours }}</strong></span>
         </div>
     </div>
 
@@ -150,7 +171,7 @@
                     <tr class="{% if row.absent_days > 5 %}table-danger{% endif %}">
                         <td class="text-center text-muted fw-bold">{{ forloop.counter }}</td>
                         <td>
-                            <a href="{% url 'employee_detail' row.employee.id %}" class="fw-bold text-decoration-none text-dark hover-primary">
+                            <a href="{% url 'employee_detail' row.employee.id %}?date={{ end_date|date:'Y-m-d' }}" class="fw-bold text-decoration-none text-dark hover-primary">
                                 {{ row.employee.full_name }}
                             </a>
                         </td>
@@ -188,7 +209,7 @@
                         <td colspan="10" class="text-center py-5 text-muted">
                             <div class="my-4">
                                 <i class="fa-solid fa-chart-pie fa-3x text-secondary opacity-50 mb-3 d-block"></i>
-                                <h6 class="fw-semibold text-secondary mb-1">Ma'lumot topilmadi</h6>
+                                <h6 class="fw-semibold text-secondary mb-1">{{ t.no_data_found }}</h6>
                                 <p class="small text-muted mb-0">Tanlangan davr va bo'lim bo'yicha hech qanday ma'lumot mavjud emas</p>
                             </div>
                         </td>
@@ -199,11 +220,13 @@
         </div>
         <div class="card-footer bg-white border-top py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
             <span class="text-muted small">
-                Jami: <strong class="text-dark">{{ report_data|length }}</strong> nafar xodim hisobotda
+                Jami: <strong class="text-dark">{{ report_data|length }}</strong> nafar xodim hisobotda |
+                Kechikishlar: <strong class="text-danger">{{ total_late_sum }}</strong> |
+                Jami ish soati: <strong class="text-dark font-monospace">{{ summary_hours }}</strong>
             </span>
             <div class="small d-flex gap-3">
-                <span class="text-muted"><span class="badge bg-danger bg-opacity-25 text-danger border border-danger me-1">■</span> Kelmagan kunlar > 5</span>
-                <span class="text-danger fw-bold"><i class="fa-solid fa-triangle-exclamation me-1"></i> Kechikishlar > 3</span>
+                <span class="text-muted"><span class="badge bg-danger bg-opacity-25 text-danger border border-danger me-1">■</span> Kelmagan kunlar &gt; 5</span>
+                <span class="text-danger fw-bold"><i class="fa-solid fa-triangle-exclamation me-1"></i> Kechikishlar &gt; 3</span>
             </div>
         </div>
     </div>

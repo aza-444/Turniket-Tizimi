@@ -1,7 +1,7 @@
 """Django formalar — xodim, bo'lim, davomat to'g'irlash."""
 
 from django import forms
-from .models import Employee, Department, AccessLog, TurnstileDevice, WorkSchedule
+from .models import Employee, Department, AccessLog, TurnstileDevice, WorkSchedule, TelegramBotSettings
 
 
 class WorkScheduleForm(forms.ModelForm):
@@ -184,4 +184,55 @@ class UserEditForm(forms.ModelForm):
             "email": forms.EmailInput(attrs={"class": "form-control"}),
             "is_active": forms.CheckboxInput(attrs={"class": "form-check-input"}),
         }
+
+
+class TelegramBotSettingsForm(forms.ModelForm):
+    """Telegram Bot xabarnomalarini sozlash formasi."""
+
+    class Meta:
+        model = TelegramBotSettings
+        fields = [
+            "is_enabled",
+            "bot_token",
+            "chat_ids",
+            "notify_entry",
+            "notify_exit",
+            "notify_late_only",
+            "notify_manual",
+            "include_department",
+            "include_device",
+            "sync_interval_seconds",
+        ]
+        widgets = {
+            "is_enabled": forms.CheckboxInput(attrs={"class": "form-check-input", "role": "switch"}),
+            "bot_token": forms.TextInput(attrs={
+                "class": "form-control font-monospace",
+                "placeholder": "1234567890:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                "autocomplete": "off",
+            }),
+            "chat_ids": forms.Textarea(attrs={
+                "class": "form-control font-monospace",
+                "rows": 3,
+                "placeholder": "-1001234567890, 987654321",
+            }),
+            "notify_entry": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "notify_exit": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "notify_late_only": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "notify_manual": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "include_department": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "include_device": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "sync_interval_seconds": forms.NumberInput(attrs={
+                "class": "form-control",
+                "min": 5,
+                "max": 300,
+            }),
+        }
+
+    def clean_bot_token(self):
+        return (self.cleaned_data.get("bot_token") or "").strip()
+
+    def clean_sync_interval_seconds(self):
+        val = self.cleaned_data.get("sync_interval_seconds") or 15
+        return max(5, min(300, int(val)))
+
 

@@ -34,6 +34,9 @@ urlpatterns = [
 
     # Kirish/Chiqish jurnali
     path("logs/", views.access_log_list, name="access_log_list"),
+    path("logs/export/excel/", views.access_logs_export_excel, name="access_logs_export_excel"),
+    path("logs/export/pdf/", views.access_logs_export_pdf, name="access_logs_export_pdf"),
+    path("logs/import/excel/", views.access_logs_import_excel, name="access_logs_import_excel"),
 
     # Ish vaqti to'g'irlash
     path("attendance/<int:pk>/edit/", views.attendance_edit, name="attendance_edit"),
@@ -43,6 +46,13 @@ urlpatterns = [
 
     # Hisobotlar
     path("reports/", views.reports, name="reports"),
+    path("reports/export/excel/", views.reports_export_excel, name="reports_export_excel"),
+    path("reports/export/pdf/", views.reports_export_pdf, name="reports_export_pdf"),
+
+    # Telegram Bot sozlamalari
+    path("telegram-settings/", views.telegram_settings_view, name="telegram_settings"),
+    path("telegram-settings/test/", views.telegram_test_view, name="telegram_test"),
+    path("telegram-settings/discover-chats/", views.telegram_discover_chats_view, name="telegram_discover_chats"),
 
     # Bo'limlar
     path("departments/", views.department_list, name="department_list"),

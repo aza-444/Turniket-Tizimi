@@ -274,3 +274,61 @@ def create_or_save_user_profile(sender, instance, created, **kwargs):
             role = UserProfile.ROLE_ADMIN if instance.is_superuser else UserProfile.ROLE_HR
             UserProfile.objects.create(user=instance, role=role)
 
+
+class TelegramBotSettings(models.Model):
+    """Turniket kirish/chiqish hodisalarini Telegram botga yuborish sozlamalari (singleton)."""
+
+    is_enabled = models.BooleanField("Telegram xabarnomalarini yoqish", default=False)
+    bot_token = models.CharField(
+        "Bot Token",
+        max_length=255,
+        blank=True,
+        help_text="@BotFather dan olingan token (masalan: 123456:ABC-DEF...)",
+    )
+    chat_ids = models.TextField(
+        "Chat ID / Guruh ID lar",
+        blank=True,
+        help_text="Vergul yoki yangi qatordan ajratib kiriting (masalan: -1001234567890, 123456789)",
+    )
+    notify_entry = models.BooleanField("Kirish (KIRISH) xabarlarini yuborish", default=True)
+    notify_exit = models.BooleanField("Chiqish (CHIQISH) xabarlarini yuborish", default=True)
+    notify_late_only = models.BooleanField("Faqat kechikib kelganlarni yuborish", default=False)
+    notify_manual = models.BooleanField("Qo'lda kiritilgan yozuvlarni ham yuborish", default=False)
+    include_department = models.BooleanField("Bo'lim va lavozimni ko'rsatish", default=True)
+    include_device = models.BooleanField("Turniket nomini ko'rsatish", default=True)
+    sync_interval_seconds = models.PositiveIntegerField(
+        "Turniketni tekshirish oralig'i (soniya)",
+        default=15,
+        help_text="Turniketdan yangi o'tishlarni tekshirish va botga yuborish tezligi (5–300 soniya)",
+    )
+    last_sent_at = models.DateTimeField("Oxirgi yuborilgan vaqt", null=True, blank=True)
+    last_error = models.TextField("Oxirgi xatolik", blank=True)
+    total_sent = models.PositiveIntegerField("Jami yuborilgan xabarlar", default=0)
+    updated_at = models.DateTimeField("Yangilangan", auto_now=True)
+
+    class Meta:
+        verbose_name = "Telegram Bot sozlamalari"
+        verbose_name_plural = "Telegram Bot sozlamalari"
+
+    def __str__(self) -> str:
+        status = "Yoqilgan" if self.is_enabled else "O'chirilgan"
+        return f"Telegram Bot ({status})"
+
+    @classmethod
+    def get_solo(cls) -> "TelegramBotSettings":
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def get_chat_id_list(self) -> list:
+        """Chat ID lar ro'yxatini tozalab qaytaradi."""
+        if not self.chat_ids:
+            return []
+        result = []
+        for raw in self.chat_ids.replace("\n", ",").replace(";", ",").split(","):
+            val = raw.strip()
+            if val and (val.lstrip("-").isdigit() or val.startswith("@")):
+                if val not in result:
+                    result.append(val)
+        return result
+
+
