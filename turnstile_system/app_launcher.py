@@ -8,6 +8,7 @@ Rejimlar:
   TurniketTizimi.exe --uninstall    -> Avto-start xizmatini o'chiradi
 """
 
+import csv
 import ctypes
 import logging
 import os
@@ -213,6 +214,135 @@ def _task_exists() -> bool:
     return rc == 0
 
 
+def _query_process_image_path(pid: int) -> str:
+    """Jarayon PID bo'yicha to'liq exe yo'lini qaytaradi (SYSTEM jarayonlari uchun ham ishlaydi)."""
+    if os.name != "nt":
+        return ""
+    try:
+        import ctypes.wintypes as wt
+
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+        if not handle:
+            return ""
+        try:
+            buf_len = wt.DWORD(1024)
+            buf = ctypes.create_unicode_buffer(1024)
+            if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(buf_len)):
+                return buf.value.lower()
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:
+        pass
+    return ""
+
+
+def _stop_existing_install_processes(port: int, install_dir: Path):
+    """Eski TurniketTizimi jarayonlarini, Task Scheduler vazifasini va port bandligini to'xtatadi."""
+    _run_quiet(["schtasks.exe", "/Change", "/TN", TASK_NAME, "/DISABLE"])
+    _run_quiet(["schtasks.exe", "/End", "/TN", TASK_NAME])
+
+    skip_pids = {os.getpid(), os.getppid()}
+    install_prefix = str(install_dir).rstrip("\\/").lower()
+    pids_to_kill = set()
+
+    # 1. tasklist CSV orqali barcha TurniketTizimi.exe jarayonlarini tekshirish
+    rc_tl, out_tl, _ = _run_quiet(
+        ["tasklist.exe", "/FI", "IMAGENAME eq TurniketTizimi.exe", "/FO", "CSV", "/NH"]
+    )
+    if rc_tl == 0 and out_tl:
+        for row in csv.reader(out_tl.splitlines()):
+            if len(row) >= 2 and row[1].strip().isdigit():
+                pid = int(row[1].strip())
+                if pid in skip_pids:
+                    continue
+                img = _query_process_image_path(pid)
+                if not img or img.startswith(install_prefix):
+                    pids_to_kill.add(pid)
+
+    # 2. netstat orqali portni tinglayotgan jarayonlarni topish (barcha Windows tillarida ishlaydi)
+    rc_ns, out_ns, _ = _run_quiet(["netstat.exe", "-ano", "-p", "TCP"])
+    if rc_ns == 0 and out_ns:
+        port_suffix = f":{port}"
+        for line in out_ns.splitlines():
+            parts = line.split()
+            if len(parts) < 5:
+                continue
+            proto, local_addr, foreign_addr = parts[0].upper(), parts[1], parts[2]
+            pid_str = parts[-1]
+            state_str = " ".join(parts[3:-1]).upper()
+            if proto == "TCP" and local_addr.endswith(port_suffix) and (
+                foreign_addr.endswith(":0")
+                or "LISTENING" in state_str
+                or "ПРОСЛУШИВАНИЕ" in state_str
+            ):
+                if pid_str.isdigit():
+                    pid = int(pid_str)
+                    if pid > 0 and pid not in skip_pids:
+                        pids_to_kill.add(pid)
+
+    for pid in pids_to_kill:
+        _run_quiet(["taskkill.exe", "/F", "/T", "/PID", str(pid)])
+
+    # 3. Qo'shimcha himoya: PowerShell Get-NetTCPConnection orqali portni tozalash
+    ps_kill = (
+        f"$skip = @({os.getpid()}, {os.getppid()}); "
+        f"Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAction SilentlyContinue | "
+        f"ForEach-Object {{ if ($skip -notcontains $_.OwningProcess) {{ "
+        f"Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }} }}"
+    )
+    _run_quiet(["powershell", "-NoProfile", "-Command", ps_kill])
+
+    for _ in range(12):
+        if not is_port_open(port):
+            break
+        time.sleep(0.5)
+
+
+def _replace_target_exe(current_exe: Path, target_exe: Path):
+    """Band yoki ochiq fayl bo'lsa ham NTFS rename + os.replace orqali xavfsiz almashtiradi."""
+    target_dir = target_exe.parent
+    for old_f in target_dir.glob("TurniketTizimi.old.*.exe"):
+        try:
+            old_f.unlink()
+        except Exception:
+            pass
+
+    staging = target_dir / "TurniketTizimi.new.exe"
+    shutil.copy2(current_exe, staging)
+
+    last_exc = None
+    for attempt in range(10):
+        try:
+            if target_exe.exists():
+                try:
+                    os.chmod(target_exe, 0o666)
+                except Exception:
+                    pass
+            os.replace(staging, target_exe)
+            return
+        except (PermissionError, OSError) as exc:
+            last_exc = exc
+            if target_exe.exists():
+                backup = target_dir / f"TurniketTizimi.old.{int(time.time())}.{attempt}.exe"
+                try:
+                    target_exe.rename(backup)
+                    os.replace(staging, target_exe)
+                    return
+                except Exception as ren_exc:
+                    last_exc = ren_exc
+            time.sleep(0.5)
+
+    try:
+        if staging.exists():
+            staging.unlink()
+    except Exception:
+        pass
+    if last_exc is not None:
+        raise last_exc
+
+
 def _perform_install_steps(logger: logging.Logger, report: Callable[[int, str], None]):
     """O'rnatishning barcha bosqichlarini aniq tushuntirish bilan bajaradi."""
     _orig_report = report
@@ -228,24 +358,7 @@ def _perform_install_steps(logger: logging.Logger, report: Callable[[int, str], 
             pass
 
     report(10, "[1/6] Eski jarayonlar va 8008-port tekshirilmoqda...")
-    my_pid = os.getpid()
-    my_ppid = os.getppid()
-    install_prefix = str(INSTALL_DIR).rstrip("\\/").lower()
-    _run_quiet(["schtasks.exe", "/End", "/TN", TASK_NAME])
-    stop_ps = (
-        f"$skip = @({my_pid}, {my_ppid}); "
-        f"$pfx = '{install_prefix}'; "
-        f"Get-CimInstance Win32_Process -Filter \"Name='TurniketTizimi.exe'\" -ErrorAction SilentlyContinue | "
-        f"Where-Object {{ ($skip -notcontains $_.ProcessId) -and $_.ExecutablePath -and ($_.ExecutablePath.ToLower().StartsWith($pfx)) }} | "
-        f"ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}; "
-        f"Get-NetTCPConnection -LocalPort {PORT} -State Listen -ErrorAction SilentlyContinue | "
-        f"ForEach-Object {{ if ($skip -notcontains $_.OwningProcess) {{ Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }} }}"
-    )
-    _run_quiet(["powershell", "-NoProfile", "-Command", stop_ps])
-    for _ in range(10):
-        if not is_port_open(PORT):
-            break
-        time.sleep(0.5)
+    _stop_existing_install_processes(PORT, INSTALL_DIR)
     report(20, "  -> Eski jarayonlar tozalandi.")
 
     report(30, f"[2/6] Dastur fayllari {INSTALL_DIR} papkasiga joylanmoqda...")
@@ -255,8 +368,7 @@ def _perform_install_steps(logger: logging.Logger, report: Callable[[int, str], 
         if IS_FROZEN:
             current_exe = Path(sys.executable).resolve()
             if current_exe != target_exe.resolve():
-                time.sleep(0.8)
-                shutil.copy2(current_exe, target_exe)
+                _replace_target_exe(current_exe, target_exe)
         report(42, f"  -> Dastur fayli ko'chirildi: {target_exe}")
     except Exception as e:
         raise RuntimeError(f"Dastur faylini {INSTALL_DIR} ga ko'chirib bo'lmadi: {e}") from e
