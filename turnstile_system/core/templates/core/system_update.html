@@ -35,35 +35,180 @@
                 {% if not update_info.ok %}
                     <div class="alert alert-warning mb-0">
                         <i class="fa-solid fa-triangle-exclamation me-1"></i>
-                        Yangilanish serveri bilan bog'lanib bo'lmadi: {{ update_info.error }}
+                        {{ t.upd_connect_err }}: {{ update_info.error }}
                     </div>
                 {% elif update_info.has_update %}
                     <div class="alert alert-success">
-                        <h5 class="fw-bold mb-1"><i class="fa-solid fa-sparkles me-1"></i> Yangi versiya mavjud: v{{ update_info.latest_version }}!</h5>
+                        <h5 class="fw-bold mb-1">
+                            <i class="fa-solid fa-sparkles me-1"></i>
+                            {{ t.upd_new_available }}: v{{ update_info.latest_version }}!
+                        </h5>
                         <p class="mb-0 small">{{ update_info.release_name }} ({{ update_info.published_at }})</p>
                     </div>
                     {% if update_info.release_notes %}
                         <pre class="bg-light p-3 rounded border small">{{ update_info.release_notes }}</pre>
                     {% endif %}
-                    <div class="d-flex flex-wrap gap-2 mt-3">
+                    <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+                        {% if update_info.assets %}
+                            <button type="button" id="btnOneClickInstall" data-reinstall="0"
+                                    class="btn btn-success btn-lg shadow-sm one-click-update-btn">
+                                <i class="fa-solid fa-bolt me-1"></i>
+                                {{ t.upd_install_now_btn }} (v{{ update_info.latest_version }})
+                            </button>
+                        {% endif %}
                         {% for asset in update_info.assets %}
-                            <a href="{{ asset.download_url }}" target="_blank" class="btn btn-success">
+                            <a href="{{ asset.download_url }}" target="_blank" class="btn btn-outline-success">
                                 <i class="fa-solid fa-download me-1"></i> {{ asset.name }} ({{ asset.size_mb }} MB)
                             </a>
                         {% endfor %}
                         <a href="{{ update_info.html_url }}" target="_blank" class="btn btn-outline-primary">
-                            <i class="fa-brands fa-github me-1"></i> GitHub Release sahifasi
+                            <i class="fa-brands fa-github me-1"></i> {{ t.upd_release_page }}
                         </a>
                     </div>
+                    <p class="text-muted small mt-2 mb-0">
+                        <i class="fa-solid fa-shield-halved me-1"></i> {{ t.upd_install_hint }}
+                    </p>
                 {% else %}
-                    <div class="alert alert-info mb-0">
+                    <div class="alert alert-info mb-3">
                         <i class="fa-solid fa-circle-check me-1"></i>
-                        Siz eng so'nggi versiyadan (<strong>v{{ update_info.current_version }}</strong>) foydalanmoqdasiz!
+                        {{ t.upd_latest_ok }} (<strong>v{{ update_info.current_version }}</strong>)
                     </div>
+                    {% if update_info.assets %}
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <button type="button" id="btnReinstallUpdate" data-reinstall="1"
+                                    class="btn btn-outline-primary one-click-update-btn">
+                                <i class="fa-solid fa-rotate-right me-1"></i> {{ t.upd_reinstall_btn }}
+                            </button>
+                            <a href="{{ update_info.html_url }}" target="_blank" class="btn btn-outline-secondary">
+                                <i class="fa-brands fa-github me-1"></i> {{ t.upd_release_page }}
+                            </a>
+                        </div>
+                        <p class="text-muted small mt-2 mb-0">
+                            <i class="fa-solid fa-shield-halved me-1"></i> {{ t.upd_install_hint }}
+                        </p>
+                    {% endif %}
                 {% endif %}
+
+                <!-- 1 bosishda yuklab o'rnatish jarayoni -->
+                <div id="updateInstallBox" class="mt-4 p-3 rounded border bg-light d-none">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span id="updateInstallMsg" class="fw-semibold text-dark small">Yuklanmoqda...</span>
+                        <span id="updateInstallPct" class="badge bg-primary">0%</span>
+                    </div>
+                    <div class="progress" style="height: 12px;">
+                        <div id="updateInstallBar"
+                             class="progress-bar progress-bar-striped progress-bar-animated bg-success"
+                             role="progressbar" style="width: 0%;"></div>
+                    </div>
+                    <div id="updateInstallAlert" class="mt-2 small d-none"></div>
+                </div>
             </div>
         </div>
         {% endif %}
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function() {
+    const buttons = document.querySelectorAll('.one-click-update-btn');
+    const box = document.getElementById('updateInstallBox');
+    const msgEl = document.getElementById('updateInstallMsg');
+    const pctEl = document.getElementById('updateInstallPct');
+    const barEl = document.getElementById('updateInstallBar');
+    const alertEl = document.getElementById('updateInstallAlert');
+    let pollTimer = null;
+
+    function getCsrfToken() {
+        const inp = document.querySelector('input[name="csrfmiddlewaretoken"]');
+        if (inp) return inp.value;
+        const m = document.cookie.match(/csrftoken=([^;]+)/);
+        return m ? decodeURIComponent(m[1]) : '';
+    }
+
+    function renderStatus(st) {
+        if (!st || !box) return;
+        box.classList.remove('d-none');
+        const pct = Math.max(0, Math.min(100, Number(st.progress || 0)));
+        barEl.style.width = pct + '%';
+        pctEl.textContent = pct + '%';
+        msgEl.textContent = st.message || '...';
+
+        if (st.stage === 'done') {
+            barEl.classList.remove('progress-bar-animated', 'bg-danger');
+            barEl.classList.add('bg-success');
+            pctEl.className = 'badge bg-success';
+            alertEl.className = 'alert alert-success mt-2 mb-0 py-2 small';
+            alertEl.textContent = st.message || 'Tayyor!';
+            alertEl.classList.remove('d-none');
+            buttons.forEach(b => b.disabled = false);
+            if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        } else if (st.stage === 'error') {
+            barEl.classList.remove('progress-bar-animated', 'bg-success');
+            barEl.classList.add('bg-danger');
+            pctEl.className = 'badge bg-danger';
+            alertEl.className = 'alert alert-danger mt-2 mb-0 py-2 small';
+            alertEl.textContent = st.message || 'Xatolik yuz berdi.';
+            alertEl.classList.remove('d-none');
+            buttons.forEach(b => b.disabled = false);
+            if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        } else {
+            barEl.classList.remove('bg-danger');
+            barEl.classList.add('progress-bar-animated', 'bg-success');
+            pctEl.className = 'badge bg-primary';
+            alertEl.classList.add('d-none');
+        }
+    }
+
+    async function pollStatus() {
+        try {
+            const res = await fetch("{% url 'system_update_status' %}", { cache: 'no-store' });
+            if (res.ok) {
+                const st = await res.json();
+                renderStatus(st);
+            }
+        } catch (e) {}
+    }
+
+    buttons.forEach(btn => {
+        btn.addEventListener('click', async function() {
+            const reinstall = btn.getAttribute('data-reinstall') || '0';
+            buttons.forEach(b => b.disabled = true);
+            if (box) box.classList.remove('d-none');
+            if (alertEl) alertEl.classList.add('d-none');
+            try {
+                const body = new URLSearchParams({ reinstall: reinstall });
+                const res = await fetch("{% url 'system_update_install' %}", {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRFToken': getCsrfToken(),
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                    },
+                    body: body.toString(),
+                });
+                const data = await res.json();
+                if (data.status) renderStatus(data.status);
+                if (!data.ok) {
+                    renderStatus({ stage: 'error', progress: 0, message: data.message });
+                    return;
+                }
+                if (pollTimer) clearInterval(pollTimer);
+                pollTimer = setInterval(pollStatus, 800);
+            } catch (err) {
+                renderStatus({ stage: 'error', progress: 0, message: String(err) });
+            }
+        });
+    });
+
+    {% if install_status.running %}
+        renderStatus({
+            stage: "{{ install_status.stage|escapejs }}",
+            progress: {{ install_status.progress|default:0 }},
+            message: "{{ install_status.message|escapejs }}"
+        });
+        pollTimer = setInterval(pollStatus, 800);
+    {% endif %}
+})();
+</script>
 {% endblock %}

@@ -84,7 +84,12 @@ from .backup_service import (
 )
 from .audit_service import record_audit
 from .license_service import get_current_license_status, activate_license_key
-from .update_service import APP_VERSION, check_for_updates
+from .update_service import (
+    APP_VERSION,
+    check_for_updates,
+    get_update_install_status,
+    start_one_click_update_install,
+)
 
 
 # ╔═══════════════════════════════════════════════════════════╗
@@ -2358,8 +2363,34 @@ def system_update_view(request):
     return render(request, "core/system_update.html", {
         "app_version": APP_VERSION,
         "update_info": update_info,
+        "install_status": get_update_install_status(),
         "current_page": "system_update",
     })
+
+
+@admin_required
+@require_POST
+def system_update_install_view(request):
+    """Yangi Setup.exe ni fon oqimida yuklab olib, Windows UAC orqali ishga tushiradi."""
+    reinstall = request.POST.get("reinstall") == "1"
+    ok, msg = start_one_click_update_install(allow_reinstall=reinstall)
+    record_audit(
+        request,
+        "UPDATE",
+        "SystemUpdate",
+        details=f"1-click update start: {'OK' if ok else 'ERR'} | reinstall={reinstall} | {msg}",
+    )
+    return JsonResponse({
+        "ok": ok,
+        "message": msg,
+        "status": get_update_install_status(),
+    })
+
+
+@admin_required
+def system_update_status_view(request):
+    """1 bosishda yangilanish yuklab olish holatini JSON da qaytaradi."""
+    return JsonResponse(get_update_install_status())
 
 
 

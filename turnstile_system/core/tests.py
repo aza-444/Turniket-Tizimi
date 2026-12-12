@@ -341,7 +341,7 @@ class TurnstileSystemTests(TestCase):
         """1 daqiqalik tasodifiy eshik skaneri tushlik deb hisoblanmasligi va kelish/ketish vaqti."""
         from core.attendance_calculator import calculate_daily_attendance
 
-        test_day = date(2026, 11, 20)
+        test_day = date(2025, 11, 20)
         tz = timezone.get_current_timezone()
 
         for hh, mm, act in [
@@ -419,8 +419,8 @@ class TurnstileSystemTests(TestCase):
     def test_calendar_available_dates_json_in_context(self):
         """Hisobot, jurnal va xodim sahifalarida ma'lumot bor sanalar JSON ko'rinishida uzatilishi."""
         tz = timezone.get_current_timezone()
-        dt1 = timezone.make_aware(datetime(2026, 12, 5, 9, 0, 0), tz)
-        dt2 = timezone.make_aware(datetime(2026, 12, 5, 18, 0, 0), tz)
+        dt1 = timezone.make_aware(datetime(2025, 12, 5, 9, 0, 0), tz)
+        dt2 = timezone.make_aware(datetime(2025, 12, 5, 18, 0, 0), tz)
         AccessLog.objects.create(employee=self.employee, action="KIRISH", timestamp=dt1)
         AccessLog.objects.create(employee=self.employee, action="CHIQISH", timestamp=dt2)
 
@@ -434,7 +434,7 @@ class TurnstileSystemTests(TestCase):
             res = self.client.get(url)
             self.assertEqual(res.status_code, 200)
             dates_map = json.loads(res.context["available_dates_json"])
-            self.assertEqual(dates_map.get("2026-12-05"), 2)
+            self.assertEqual(dates_map.get("2025-12-05"), 2)
 
     def test_turniket_monitor_not_frozen_and_accepts_tab_number(self):
         """Turniket Monitor sahifasida .scan-card CSS, getCookie borligi va tabel № ('200') skaneri ishlashi."""
@@ -474,28 +474,28 @@ class TurnstileSystemTests(TestCase):
         self.employee.schedule = sch_6_1
         self.employee.save()
 
-        # 2026-12-07 (Du) -> kelgan; 2026-12-08 (Se) -> bayram; 2026-12-09 (Cho) -> ta'til;
-        # 2026-12-10..12 (Pa, Ju, Sha) -> 3 kun kelmagan.
+        # 2025-12-08 (Du) -> kelgan; 2025-12-09 (Se) -> bayram; 2025-12-10 (Cho) -> ta'til;
+        # 2025-12-11..13 (Pa, Ju, Sha) -> 3 kun kelmagan.
         tz = timezone.get_current_timezone()
         AccessLog.objects.create(
             employee=self.employee,
             action="KIRISH",
-            timestamp=timezone.make_aware(datetime(2026, 12, 7, 8, 55), tz),
+            timestamp=timezone.make_aware(datetime(2025, 12, 8, 8, 55), tz),
         )
         AccessLog.objects.create(
             employee=self.employee,
             action="CHIQISH",
-            timestamp=timezone.make_aware(datetime(2026, 12, 7, 18, 5), tz),
+            timestamp=timezone.make_aware(datetime(2025, 12, 8, 18, 5), tz),
         )
-        Holiday.objects.create(date=date(2026, 12, 8), name="Konstitutsiya kuni")
+        Holiday.objects.create(date=date(2025, 12, 9), name="Konstitutsiya kuni")
         EmployeeLeave.objects.create(
             employee=self.employee,
             leave_type="TATIL",
-            start_date=date(2026, 12, 9),
-            end_date=date(2026, 12, 9),
+            start_date=date(2025, 12, 10),
+            end_date=date(2025, 12, 10),
         )
 
-        rep = calculate_employee_attendance_report(self.employee, date(2026, 12, 7), date(2026, 12, 12))
+        rep = calculate_employee_attendance_report(self.employee, date(2025, 12, 8), date(2025, 12, 13))
         self.assertEqual(rep["planned_work_days"], 5)  # 6 kun (Du-Sha) minus 1 bayram = 5
         self.assertEqual(rep["work_days"], 1)
         self.assertEqual(rep["leave_days"], 1)
@@ -889,7 +889,7 @@ class SmartControlV2FeaturesTests(TestCase):
         """3. Oylik T-13 buxgalteriya tabeli, maosh hisobi va Excel/PDF eksport."""
         from core.attendance_calculator import build_monthly_timesheet_t13
 
-        d = date(2026, 11, 2)  # Dushanba
+        d = date(2025, 11, 3)  # Dushanba
         tz = timezone.get_current_timezone()
         AccessLog.objects.create(
             employee=self.emp,
@@ -902,7 +902,7 @@ class SmartControlV2FeaturesTests(TestCase):
             timestamp=timezone.make_aware(datetime.combine(d, time(18, 0)), tz),
         )
 
-        data = build_monthly_timesheet_t13([self.emp], 2026, 11)
+        data = build_monthly_timesheet_t13([self.emp], 2025, 11)
         self.assertEqual(data["num_days"], 30)
         row = data["rows"][0]
         self.assertEqual(row["report"]["work_days"], 1)
@@ -910,11 +910,11 @@ class SmartControlV2FeaturesTests(TestCase):
         self.assertEqual(row["payroll"]["penalty_amount"], 30000)
 
         self.client.force_login(self.admin_user)
-        self.assertEqual(self.client.get(reverse("timesheet_t13") + "?month=2026-11").status_code, 200)
-        xl = self.client.get(reverse("timesheet_t13_export_excel") + "?month=2026-11")
+        self.assertEqual(self.client.get(reverse("timesheet_t13") + "?month=2025-11").status_code, 200)
+        xl = self.client.get(reverse("timesheet_t13_export_excel") + "?month=2025-11")
         self.assertEqual(xl.status_code, 200)
         self.assertIn("spreadsheetml", xl["Content-Type"])
-        pdf = self.client.get(reverse("timesheet_t13_export_pdf") + "?month=2026-11")
+        pdf = self.client.get(reverse("timesheet_t13_export_pdf") + "?month=2025-11")
         self.assertEqual(pdf.status_code, 200)
         self.assertEqual(pdf["Content-Type"], "application/pdf")
 
@@ -923,7 +923,7 @@ class SmartControlV2FeaturesTests(TestCase):
         from core.models import WorkSchedule
         from core.attendance_calculator import calculate_employee_attendance_report
 
-        anchor = date(2026, 11, 1)
+        anchor = date(2025, 11, 1)
         night_sch = WorkSchedule.objects.create(
             name="Tungi 2/2",
             work_start=time(20, 0),
@@ -934,11 +934,11 @@ class SmartControlV2FeaturesTests(TestCase):
             shift_pattern="ROT_2_2",
             pattern_anchor_date=anchor,
         )
-        self.assertTrue(night_sch.is_working_day(date(2026, 11, 1)))
-        self.assertTrue(night_sch.is_working_day(date(2026, 11, 2)))
-        self.assertFalse(night_sch.is_working_day(date(2026, 11, 3)))
-        self.assertFalse(night_sch.is_working_day(date(2026, 11, 4)))
-        self.assertTrue(night_sch.is_working_day(date(2026, 11, 5)))
+        self.assertTrue(night_sch.is_working_day(date(2025, 11, 1)))
+        self.assertTrue(night_sch.is_working_day(date(2025, 11, 2)))
+        self.assertFalse(night_sch.is_working_day(date(2025, 11, 3)))
+        self.assertFalse(night_sch.is_working_day(date(2025, 11, 4)))
+        self.assertTrue(night_sch.is_working_day(date(2025, 11, 5)))
         self.assertEqual(night_sch.total_work_hours, 11.0)
 
         night_emp = Employee.objects.create(
@@ -946,12 +946,12 @@ class SmartControlV2FeaturesTests(TestCase):
         )
         tz = timezone.get_current_timezone()
         AccessLog.objects.create(
-            employee=night_emp, action="KIRISH", timestamp=timezone.make_aware(datetime(2026, 11, 1, 20, 5), tz)
+            employee=night_emp, action="KIRISH", timestamp=timezone.make_aware(datetime(2025, 11, 1, 20, 5), tz)
         )
         AccessLog.objects.create(
-            employee=night_emp, action="CHIQISH", timestamp=timezone.make_aware(datetime(2026, 11, 2, 8, 5), tz)
+            employee=night_emp, action="CHIQISH", timestamp=timezone.make_aware(datetime(2025, 11, 2, 8, 5), tz)
         )
-        rep = calculate_employee_attendance_report(night_emp, date(2026, 11, 1), date(2026, 11, 4))
+        rep = calculate_employee_attendance_report(night_emp, date(2025, 11, 1), date(2025, 11, 4))
         self.assertEqual(rep["work_days"], 1)
         self.assertEqual(rep["late_days"], 0)
         self.assertEqual(rep["total_hours"], "11:00")
@@ -963,7 +963,7 @@ class SmartControlV2FeaturesTests(TestCase):
         self.client.force_login(self.admin_user)
         res = self.client.post(
             reverse("attendance_add", kwargs={"pk": self.emp.id}),
-            {"action": "KIRISH", "timestamp": "2026-11-05T09:05", "note": "Audit test", "redirect_date": "2026-11-05"},
+            {"action": "KIRISH", "timestamp": "2025-11-05T09:05", "note": "Audit test", "redirect_date": "2025-11-05"},
         )
         self.assertEqual(res.status_code, 302)
         self.assertTrue(AuditLog.objects.filter(model_name="AccessLog", action="CREATE").exists())
@@ -1029,8 +1029,8 @@ class SmartControlV2FeaturesTests(TestCase):
     def test_report_variants_daily_matrix_discipline_and_exports(self):
         """Hisobotning 4 ta varianti (summary, daily_detail, daily_matrix, late_absent) + Excel/PDF."""
         tz = timezone.get_current_timezone()
-        d1 = date(2026, 11, 2)  # Du - vaqtida kelgan
-        d2 = date(2026, 11, 3)  # Se - kechikkan (+25 daqiqa)
+        d1 = date(2025, 11, 3)  # Du - vaqtida kelgan
+        d2 = date(2025, 11, 4)  # Se - kechikkan (+25 daqiqa)
         AccessLog.objects.create(
             employee=self.emp, action="KIRISH", timestamp=timezone.make_aware(datetime.combine(d1, time(8, 55, 10)), tz)
         )
@@ -1045,7 +1045,7 @@ class SmartControlV2FeaturesTests(TestCase):
         )
 
         self.client.force_login(self.admin_user)
-        base_qs = "?start_date=2026-11-02&end_date=2026-11-04"
+        base_qs = "?start_date=2025-11-03&end_date=2025-11-05"
 
         # 1. Summary
         r_sum = self.client.get(reverse("reports") + base_qs + "&report_type=summary")
@@ -1182,13 +1182,13 @@ class SmartControlV2FeaturesTests(TestCase):
         from core.attendance_calculator import build_monthly_timesheet_t13
 
         tz = timezone.get_current_timezone()
-        d1 = date(2026, 11, 2)   # 1-15
-        d2 = date(2026, 11, 18)  # 16-31
+        d1 = date(2025, 11, 3)   # 1-15
+        d2 = date(2025, 11, 18)  # 16-30
         for d in (d1, d2):
             AccessLog.objects.create(employee=self.emp, action="KIRISH", timestamp=timezone.make_aware(datetime.combine(d, time(9, 0)), tz))
             AccessLog.objects.create(employee=self.emp, action="CHIQISH", timestamp=timezone.make_aware(datetime.combine(d, time(18, 0)), tz))
 
-        data = build_monthly_timesheet_t13([self.emp], 2026, 11, lang="uz")
+        data = build_monthly_timesheet_t13([self.emp], 2025, 11, lang="uz")
         row = data["rows"][0]
         self.assertEqual(row["half1_days"], 1)
         self.assertEqual(row["half2_days"], 1)
@@ -1202,7 +1202,7 @@ class SmartControlV2FeaturesTests(TestCase):
                 "base_salary": "50000",
                 "late_penalty_per_min": "500",
                 "overtime_multiplier": "2.0",
-                "month": "2026-11",
+                "month": "2025-11",
             },
         )
         self.assertEqual(upd.status_code, 302)
@@ -1210,9 +1210,9 @@ class SmartControlV2FeaturesTests(TestCase):
         self.assertEqual(self.emp.salary_type, "HOURLY")
         self.assertEqual(int(self.emp.base_salary), 50000)
 
-        xl = self.client.get(reverse("timesheet_t13_export_excel") + "?month=2026-11")
+        xl = self.client.get(reverse("timesheet_t13_export_excel") + "?month=2025-11")
         self.assertEqual(xl.status_code, 200)
-        pdf = self.client.get(reverse("timesheet_t13_export_pdf") + "?month=2026-11")
+        pdf = self.client.get(reverse("timesheet_t13_export_pdf") + "?month=2025-11")
         self.assertEqual(pdf.status_code, 200)
 
     def test_standalone_license_keygen_script(self):
@@ -1222,6 +1222,8 @@ class SmartControlV2FeaturesTests(TestCase):
         from core.license_service import get_machine_hwid, verify_license_key
 
         keygen_path = Path(__file__).resolve().parent.parent.parent / "license_keygen.py"
+        if not keygen_path.is_file():
+            self.skipTest("license_keygen.py is a local developer-only script (gitignored)")
         spec = importlib.util.spec_from_file_location("license_keygen", str(keygen_path))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
@@ -1254,7 +1256,7 @@ class SmartControlV2FeaturesTests(TestCase):
 
         sample_rows = [
             {
-                "date": date(2026, 11, 2),
+                "date": date(2025, 11, 3),
                 "weekday_short": "Du",
                 "employee": self.emp,
                 "first_entry": "09:00:00",
@@ -1265,7 +1267,7 @@ class SmartControlV2FeaturesTests(TestCase):
             }
             for _ in range(2600)
         ]
-        pdf_res = export_daily_detail_report_pdf(sample_rows, date(2026, 1, 1), date(2026, 12, 12))
+        pdf_res = export_daily_detail_report_pdf(sample_rows, date(2025, 1, 1), date(2025, 12, 12))
         self.assertEqual(pdf_res.status_code, 200)
         self.assertEqual(pdf_res["Content-Type"], "application/pdf")
 
@@ -1321,6 +1323,67 @@ class SmartControlV2FeaturesTests(TestCase):
         self.client.force_login(self.admin_user)
         resp = self.client.get(reverse("employee_list"))
         self.assertRedirects(resp, reverse("license_settings"))
+
+    @patch("core.update_service._launch_windows_installer", return_value=(True, "O'rnatuvchi ishga tushirildi!"))
+    @patch("core.update_service.requests.get")
+    @patch("core.update_service.check_for_updates")
+    def test_one_click_update_install_and_status_endpoints(self, mock_check, mock_get, mock_launch):
+        """1 bosishda yangilanishni yuklab olish, UAC chaqirish va endpoint ruxsatlari."""
+        from pathlib import Path
+        from core.update_service import download_and_launch_update, get_update_install_status
+
+        mock_check.return_value = {
+            "ok": True,
+            "current_version": "2.0.0",
+            "latest_version": "2.5.0",
+            "has_update": True,
+            "release_name": "Smart Control v2.5.0",
+            "release_notes": "New features",
+            "html_url": "https://github.com/aza-444/Turniket-Tizimi/releases/tag/v2.5.0",
+            "published_at": "2026-12-12",
+            "assets": [{
+                "name": "TurniketTizimi_Setup.exe",
+                "size_mb": 1.0,
+                "download_url": "https://github.com/aza-444/Turniket-Tizimi/releases/download/v2.5.0/TurniketTizimi_Setup.exe",
+            }],
+            "error": "",
+        }
+
+        stream_resp = MagicMock()
+        stream_resp.status_code = 200
+        stream_resp.headers = {"Content-Length": "10"}
+        stream_resp.iter_content.return_value = [b"MZ12345678"]
+        stream_resp.__enter__.return_value = stream_resp
+        stream_resp.__exit__.return_value = False
+        mock_get.return_value = stream_resp
+
+        ok, msg = download_and_launch_update()
+        self.assertTrue(ok, msg)
+        st = get_update_install_status()
+        self.assertEqual(st["stage"], "done")
+        self.assertEqual(st["progress"], 100)
+        dl_path = Path(st["file_path"])
+        self.assertTrue(dl_path.is_file())
+        mock_launch.assert_called_once_with(dl_path)
+        if dl_path.exists():
+            dl_path.unlink()
+
+        # Endpointlar ruxsati va javoblari
+        hr_user = User.objects.create_user(username="hr_upd", password="StrongPassword!1")
+        UserProfile.objects.update_or_create(user=hr_user, defaults={"role": UserProfile.ROLE_HR, "must_change_password": False})
+        self.client.force_login(hr_user)
+        self.assertEqual(self.client.post(reverse("system_update_install")).status_code, 302)
+        self.assertEqual(self.client.get(reverse("system_update_status")).status_code, 302)
+
+        self.client.force_login(self.admin_user)
+        with patch("core.views.start_one_click_update_install", return_value=(True, "Yuklab olish boshlandi...")):
+            inst_res = self.client.post(reverse("system_update_install"), {"reinstall": "0"})
+            self.assertEqual(inst_res.status_code, 200)
+            self.assertTrue(inst_res.json()["ok"])
+
+        status_res = self.client.get(reverse("system_update_status"))
+        self.assertEqual(status_res.status_code, 200)
+        self.assertIn("progress", status_res.json())
 
 
 

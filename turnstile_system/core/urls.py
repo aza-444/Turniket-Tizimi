@@ -59,6 +59,8 @@ urlpatterns = [
     path("audit-logs/", views.audit_log_list_view, name="audit_log_list"),
     path("license/", views.license_settings_view, name="license_settings"),
     path("settings/updates/", views.system_update_view, name="system_update"),
+    path("settings/updates/install/", views.system_update_install_view, name="system_update_install"),
+    path("settings/updates/status/", views.system_update_status_view, name="system_update_status"),
 
     # Telegram Bot sozlamalari
     path("telegram-settings/", views.telegram_settings_view, name="telegram_settings"),
