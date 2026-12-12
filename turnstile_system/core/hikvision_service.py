@@ -28,16 +28,21 @@ from .models import Employee, Department, AccessLog, TurnstileDevice, WorkSchedu
 logger = logging.getLogger(__name__)
 
 # Turniketda bazada bo'lmagan/rad etilgan/begona shaxs minor kodlari
+# Izoh: minor=22 (Door Locked) va minor=23 (Exit Button) oddiy eshik holati bo'lgani uchun kiritilmaydi!
 _HIKVISION_UNKNOWN_MINORS = {
     8: "Karta bazada topilmadi",
     9: "Yaroqsiz karta",
     10: "Karta muddati tugagan",
     11: "Karta bloklangan",
-    22: "Kirish rad etildi",
-    23: "Ruxsat berilmagan",
+    39: "Barmoq izi tanilmadi",
     76: "Yuz tanilmadi (Begona shaxs)",
     104: "Begona shaxs aniqlandi",
     105: "Noma'lum yuz (ro'yxatda yo'q)",
+    112: "Jonli yuz tasdiqlanmadi",
+}
+
+_HIKVISION_IGNORED_DOOR_MINORS = {
+    0, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37
 }
 
 
@@ -567,6 +572,7 @@ def fetch_logs_from_turnstile(
     clean_user = (device.username or "").strip()
     clean_pass = device.password or ""
     use_reverse_order = device.direction in ("KIRISH", "CHIQISH")
+    use_pic_enable = True
     last_action_by_emp_date = {}
 
     try:
@@ -580,6 +586,8 @@ def fetch_logs_from_turnstile(
                 "startTime": start_str,
                 "endTime": end_str,
             }
+            if use_pic_enable:
+                cond["picEnable"] = True
             if use_reverse_order:
                 cond["timeReverseOrder"] = True
 
@@ -604,6 +612,12 @@ def fetch_logs_from_turnstile(
                     res = _session_isapi_call(
                         session, "POST", url, clean_user, clean_pass, allow_fallback=False, json={"AcsEventCond": cond}, timeout=8
                     )
+                if res.status_code != 200 and res.status_code != 401 and use_pic_enable and position == 0:
+                    use_pic_enable = False
+                    cond.pop("picEnable", None)
+                    res = _session_isapi_call(
+                        session, "POST", url, clean_user, clean_pass, allow_fallback=False, json={"AcsEventCond": cond}, timeout=8
+                    )
 
                 if res.status_code == 401:
                     result["error"] = _record_401_cooldown(
@@ -624,7 +638,9 @@ def fetch_logs_from_turnstile(
                 result["found"] += len(info_list)
                 new_logs_to_create = []
                 new_log_pic_urls = []
+                new_log_photo_bytes = []
                 new_unknown_ids = []
+                new_unknown_photo_map = {}
 
                 for item in info_list:
                     emp_no_raw = item.get("employeeNoString") or item.get("employeeNo") or item.get("cardNo")
@@ -649,7 +665,7 @@ def fetch_logs_from_turnstile(
 
                     # Agar noma'lum shaxs / tanilmagan yuz / ro'yxatda yo'q karta bo'lsa
                     is_unknown_event = (minor_code in _HIKVISION_UNKNOWN_MINORS) or (
-                        not emp_no_raw and (pic_url or minor_code not in (0, 21, 24))
+                        not emp_no_raw and bool(pic_url) and minor_code not in _HIKVISION_IGNORED_DOOR_MINORS
                     )
                     if is_unknown_event:
                         from .telegram_service import record_and_notify_unknown_event
@@ -668,6 +684,12 @@ def fetch_logs_from_turnstile(
                         if ev is not None:
                             new_unknown_ids.append(ev.id)
                             result["saved"] += 1
+                            if should_send_tg and pic_url and abs((now_local - event_dt).total_seconds()) <= 900:
+                                ev_jpg = _download_event_photo_with_session(
+                                    session, device, pic_url, clean_user, clean_pass, timeout=4
+                                )
+                                if ev_jpg:
+                                    new_unknown_photo_map[ev.id] = ev_jpg
                         else:
                             result["skipped"] += 1
                         continue
@@ -732,7 +754,13 @@ def fetch_logs_from_turnstile(
                                 note=f"{device.name} ({device.ip_address})",
                             )
                         )
-                        new_log_pic_urls.append(str(item.get("pictureURL") or "").strip())
+                        new_log_pic_urls.append(pic_url)
+                        ev_photo = None
+                        if should_send_tg and pic_url and abs((now_local - event_dt).total_seconds()) <= 900:
+                            ev_photo = _download_event_photo_with_session(
+                                session, device, pic_url, clean_user, clean_pass, timeout=4
+                            )
+                        new_log_photo_bytes.append(ev_photo)
                         result["saved"] += 1
                     else:
                         result["skipped"] += 1
@@ -747,14 +775,28 @@ def fetch_logs_from_turnstile(
                                 for log, purl in zip(created_logs, new_log_pic_urls)
                                 if getattr(log, "id", None) and purl
                             }
-                            notify_access_logs_async(created_logs, enforce_recency=True, picture_urls=pic_map)
+                            photo_bytes_map = {
+                                log.id: pbytes
+                                for log, pbytes in zip(created_logs, new_log_photo_bytes)
+                                if getattr(log, "id", None) and pbytes
+                            }
+                            notify_access_logs_async(
+                                created_logs,
+                                enforce_recency=True,
+                                picture_urls=pic_map,
+                                photo_bytes_map=photo_bytes_map,
+                            )
                         except Exception as tg_exc:
                             logger.debug("Telegram notify xatosi: %s", tg_exc)
 
                 if new_unknown_ids and should_send_tg:
                     try:
                         from .telegram_service import notify_unknown_events_async
-                        notify_unknown_events_async(new_unknown_ids, enforce_recency=True)
+                        notify_unknown_events_async(
+                            new_unknown_ids,
+                            enforce_recency=True,
+                            photo_bytes_map=new_unknown_photo_map,
+                        )
                     except Exception as tg_u_exc:
                         logger.debug("Unknown Telegram notify xatosi: %s", tg_u_exc)
 
@@ -930,6 +972,35 @@ def _extract_jpeg_bytes(raw: bytes) -> Optional[bytes]:
     return raw[start:]
 
 
+def _download_event_photo_with_session(
+    session: requests.Session,
+    device: TurnstileDevice,
+    picture_url: str,
+    clean_user: str,
+    clean_pass: str,
+    timeout: int = 4,
+) -> Optional[bytes]:
+    """Mavjud ISAPI sessiya orqali pictureURL/faceURL dan darhol JPEG rasmni yuklab oladi."""
+    if not device or not picture_url or not clean_pass:
+        return None
+    url = str(picture_url).strip()
+    if url.startswith("/"):
+        url = f"{_device_base_url(device.ip_address, device.port)}{url}"
+    elif not url.startswith(("http://", "https://")):
+        url = f"{_device_base_url(device.ip_address, device.port)}/{url.lstrip('/')}"
+    try:
+        res = _session_isapi_call(
+            session, "GET", url, clean_user, clean_pass, allow_fallback=False, timeout=timeout
+        )
+        if res.status_code == 200 and res.content:
+            jpg = _extract_jpeg_bytes(res.content)
+            if jpg and len(jpg) > 200:
+                return jpg
+    except Exception as exc:
+        logger.debug("Sessiya orqali rasm yuklashda xato (%s): %s", device.ip_address, exc)
+    return None
+
+
 def fetch_event_photo_from_device(device: TurnstileDevice, picture_url: str, timeout: int = 4) -> Optional[bytes]:
     """Turniket kamerasi olgan o'tish rasmini (pictureURL) yuklab oladi."""
     if not device or not picture_url or not (device.password or ""):
@@ -949,7 +1020,7 @@ def fetch_event_photo_from_device(device: TurnstileDevice, picture_url: str, tim
 
 
 def fetch_employee_face_photo(tab_number: str, preferred_device: Optional[TurnstileDevice] = None, timeout: int = 4) -> Optional[bytes]:
-    """Xodimning turniketdagi saqlangan yuz (FDLib) rasmini yuklab oladi."""
+    """Xodimning turniketdagi saqlangan yuz (FDLib/FDSearch) rasmini yuklab oladi."""
     emp_no = str(tab_number or "").strip()
     if not emp_no:
         return None
@@ -962,15 +1033,56 @@ def fetch_employee_face_photo(tab_number: str, preferred_device: Optional[Turnst
             devices.append(dev)
 
     for dev in devices:
-        url = f"{_device_base_url(dev.ip_address, dev.port)}/ISAPI/Intelligent/FDLib/FaceDataRecord?FPID={quote(emp_no)}&FDID=1"
+        clean_user = (dev.username or "").strip()
+        clean_pass = dev.password or ""
+        base_url = _device_base_url(dev.ip_address, dev.port)
+        sess = requests.Session()
+        sess.trust_env = False
         try:
-            res = _isapi_request("GET", url, dev.username, dev.password, timeout=timeout)
-            if res.status_code == 200 and res.content:
-                jpg = _extract_jpeg_bytes(res.content)
-                if jpg and len(jpg) > 500:
-                    return jpg
-        except Exception as exc:
-            logger.debug("FDLib rasm yuklashda xato (%s, emp=%s): %s", dev.ip_address, emp_no, exc)
+            # 1. Zamonaviy Hikvision terminallari (DS-K1T671M/DS-K1T331) uchun FDSearch -> faceURL
+            try:
+                search_url = f"{base_url}/ISAPI/Intelligent/FDLib/FDSearch?format=json"
+                res_s = _session_isapi_call(
+                    sess,
+                    "POST",
+                    search_url,
+                    clean_user,
+                    clean_pass,
+                    allow_fallback=True,
+                    json={
+                        "searchResultPosition": 0,
+                        "maxResults": 1,
+                        "faceLibType": "blackFD",
+                        "FDID": "1",
+                        "FPID": emp_no,
+                    },
+                    timeout=timeout,
+                )
+                if res_s.status_code == 200:
+                    match_list = res_s.json().get("MatchList") or []
+                    if match_list and match_list[0].get("faceURL"):
+                        jpg = _download_event_photo_with_session(
+                            sess, dev, match_list[0]["faceURL"], clean_user, clean_pass, timeout=timeout
+                        )
+                        if jpg and len(jpg) > 500:
+                            return jpg
+            except Exception as exc_s:
+                logger.debug("FDSearch rasm olishda xato (%s, emp=%s): %s", dev.ip_address, emp_no, exc_s)
+
+            # 2. Eski modellar uchun FaceDataRecord fallback
+            rec_url = f"{base_url}/ISAPI/Intelligent/FDLib/FaceDataRecord?FPID={quote(emp_no)}&FDID=1"
+            try:
+                res = _session_isapi_call(
+                    sess, "GET", rec_url, clean_user, clean_pass, allow_fallback=True, timeout=timeout
+                )
+                if res.status_code == 200 and res.content:
+                    jpg = _extract_jpeg_bytes(res.content)
+                    if jpg and len(jpg) > 500:
+                        return jpg
+            except Exception as exc:
+                logger.debug("FDLib FaceDataRecord xato (%s, emp=%s): %s", dev.ip_address, emp_no, exc)
+        finally:
+            sess.close()
     return None
 
 

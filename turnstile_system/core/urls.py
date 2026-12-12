@@ -12,6 +12,7 @@ urlpatterns = [
     path("employees/create/", views.employee_create, name="employee_create"),
     path("employees/<int:pk>/", views.employee_detail, name="employee_detail"),
     path("employees/<int:pk>/photo/", views.employee_photo_view, name="employee_photo"),
+    path("employees/<int:pk>/photo/refresh/", views.employee_refresh_photo_view, name="employee_refresh_photo"),
     path("employees/<int:pk>/edit/", views.employee_edit, name="employee_edit"),
     path("employees/<int:pk>/delete/", views.employee_delete, name="employee_delete"),
     path("employees/<int:pk>/push-turnstiles/", views.employee_push_turnstiles_view, name="employee_push_turnstiles"),

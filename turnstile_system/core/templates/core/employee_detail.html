@@ -55,9 +55,12 @@
                     {% endif %}
                 </div>
                 <div class="mb-2">
-                    <a href="{% url 'employee_photo' pk=employee.id %}?refresh=1" target="_blank" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size: 0.72rem;" title="Turniketdan yuz rasmini qayta yuklash">
-                        <i class="fa-solid fa-camera-rotate me-1"></i>{{ t.refresh_photo }}
-                    </a>
+                    <form method="post" action="{% url 'employee_refresh_photo' pk=employee.id %}" class="d-inline">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size: 0.72rem;" title="Turniketdan yuz rasmini qayta yuklash">
+                            <i class="fa-solid fa-camera-rotate me-1"></i>{{ t.refresh_photo }}
+                        </button>
+                    </form>
                 </div>
                 <h4 class="fw-bold mb-1">{{ employee.full_name }}</h4>
                 <p class="text-muted mb-2">{{ employee.position|default:"—" }}</p>
@@ -112,7 +115,7 @@
                     </div>
                     <div>
                         <small class="text-muted d-block">{{ t.last_30_days_att }}</small>
-                        <span class="fw-bold text-success">{{ attendance_days }} {{ t.days_unit }}</span>
+                        <span class="fw-bold text-success">{{ attendance_days }} / {{ history_planned_days }} {{ t.days_unit }}</span>
                     </div>
                 </div>
             </div>
@@ -224,9 +227,25 @@
 
                 {% if daily_history %}
                 <hr class="my-4">
-                <h5 class="fw-bold mb-3"><i class="fa-solid fa-calendar-days text-primary me-2"></i>{{ t.daily_history }}</h5>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                        <h5 class="fw-bold mb-0"><i class="fa-solid fa-calendar-days text-primary me-2"></i>{{ t.daily_history }}</h5>
+                        <small class="text-muted">{{ history_start|date:"d.m.Y" }} — {{ history_end|date:"d.m.Y" }}</small>
+                    </div>
+                    <div class="d-flex flex-wrap gap-1 align-items-center">
+                        <span class="badge bg-success-subtle text-success border border-success-subtle">{{ t.present_days }}: {{ history_present_days }}</span>
+                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle">{{ t.absent_days }}: {{ history_absent_days }}</span>
+                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">{{ t.late_days_col }}: {{ history_late_days }}</span>
+                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ t.hist_summary_total }}: {{ history_total_hours }}</span>
+                    </div>
+                </div>
+                <div class="btn-group btn-group-sm mb-3" role="group">
+                    <button type="button" class="btn btn-primary hist-filter-btn" data-filter="all">{{ t.hist_filter_all }}</button>
+                    <button type="button" class="btn btn-outline-secondary hist-filter-btn" data-filter="present">{{ t.hist_filter_present }}</button>
+                    <button type="button" class="btn btn-outline-secondary hist-filter-btn" data-filter="issue">{{ t.hist_filter_issues }}</button>
+                </div>
                 <div class="table-responsive">
-                    <table class="table table-sm table-hover align-middle">
+                    <table class="table table-sm table-hover align-middle" id="history30Table">
                         <thead class="table-light">
                             <tr>
                                 <th>{{ t.date }}</th>
@@ -234,25 +253,39 @@
                                 <th class="text-center">{{ t.last_exit }}</th>
                                 <th class="text-center">{{ t.worked_hours }}</th>
                                 <th class="text-center">{{ t.status }}</th>
+                                <th class="text-end" style="width:44px;"></th>
                             </tr>
                         </thead>
                         <tbody>
                             {% for d in daily_history %}
-                            <tr>
+                            <tr data-kind="{{ d.status_kind }}" data-present="{{ d.was_present|yesno:'1,0' }}" class="{% if d.status_kind == 'absent' %}table-danger bg-opacity-10{% elif d.status_kind == 'weekend' or d.status_kind == 'holiday' %}text-muted{% endif %}">
                                 <td>
                                     <a href="?date={{ d.date|date:'Y-m-d' }}" class="fw-semibold text-decoration-none {% if d.date == selected_date %}text-primary{% else %}text-dark{% endif %}">
                                         {{ d.date|date:"d.m.Y" }} ({{ d.weekday_localized }})
                                     </a>
                                 </td>
-                                <td class="text-center font-monospace text-success fw-semibold">{{ d.first_entry }}</td>
-                                <td class="text-center font-monospace text-dark fw-semibold">{{ d.last_exit }}</td>
-                                <td class="text-center font-monospace fw-bold text-primary">{{ d.worked_hours_localized }}</td>
+                                <td class="text-center font-monospace {% if d.was_present %}text-success fw-semibold{% else %}text-muted{% endif %}">{{ d.first_entry }}</td>
+                                <td class="text-center font-monospace {% if d.last_exit != '—' %}text-dark fw-semibold{% else %}text-muted{% endif %}">{{ d.last_exit }}</td>
+                                <td class="text-center font-monospace {% if d.was_present %}fw-bold text-primary{% else %}text-muted{% endif %}">{{ d.worked_hours_localized }}</td>
                                 <td class="text-center">
-                                    {% if d.is_late %}
+                                    {% if d.status_kind == 'late' %}
                                         <span class="badge bg-danger-subtle text-danger">{{ t.late_status }} (+{{ d.late_minutes }} {{ t.minutes }})</span>
-                                    {% else %}
+                                    {% elif d.status_kind == 'on_time' %}
                                         <span class="badge bg-success-subtle text-success">{{ t.on_time }}</span>
+                                    {% elif d.status_kind == 'holiday' %}
+                                        <span class="badge bg-info-subtle text-info-emphasis">{{ t.hist_status_holiday }}</span>
+                                    {% elif d.status_kind == 'leave' %}
+                                        <span class="badge bg-warning-subtle text-warning-emphasis">{{ t.hist_status_leave }}</span>
+                                    {% elif d.status_kind == 'weekend' %}
+                                        <span class="badge bg-light text-muted border">{{ t.hist_status_weekend }}</span>
+                                    {% else %}
+                                        <span class="badge bg-danger bg-opacity-25 text-danger">{{ t.hist_status_absent }}</span>
                                     {% endif %}
+                                </td>
+                                <td class="text-end">
+                                    <a href="{% url 'attendance_edit' pk=employee.id %}?date={{ d.date|date:'Y-m-d' }}" class="btn btn-xs btn-outline-secondary py-0 px-1" title="{{ t.attendance_edit_title }}">
+                                        <i class="fa-solid fa-pen"></i>
+                                    </a>
                                 </td>
                             </tr>
                             {% endfor %}
@@ -271,6 +304,29 @@
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     window.initSmartDatePickers({{ available_dates_json|default:"{}"|safe }});
+
+    const filterBtns = document.querySelectorAll('.hist-filter-btn');
+    const histRows = document.querySelectorAll('#history30Table tbody tr');
+    filterBtns.forEach(btn => {
+        btn.addEventListener('click', function () {
+            const f = btn.getAttribute('data-filter');
+            filterBtns.forEach(b => {
+                b.classList.toggle('btn-primary', b === btn);
+                b.classList.toggle('btn-outline-secondary', b !== btn);
+            });
+            histRows.forEach(tr => {
+                const isPresent = tr.getAttribute('data-present') === '1';
+                const kind = tr.getAttribute('data-kind');
+                if (f === 'all') {
+                    tr.style.display = '';
+                } else if (f === 'present') {
+                    tr.style.display = isPresent ? '' : 'none';
+                } else if (f === 'issue') {
+                    tr.style.display = (kind === 'absent' || kind === 'late') ? '' : 'none';
+                }
+            });
+        });
+    });
 });
 </script>
 {% endblock %}

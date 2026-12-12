@@ -170,11 +170,13 @@ def _dispatch_logs_sync(
     log_ids: List[int],
     enforce_recency: bool = True,
     picture_urls: Optional[Dict[int, str]] = None,
+    photo_bytes_map: Optional[Dict[int, bytes]] = None,
 ):
     """Background thread ichida loglarni Telegram chatlariga (rasm bilan) yuboradi."""
     from django.db import close_old_connections
 
     pic_map = picture_urls or {}
+    bytes_map = photo_bytes_map or {}
 
     try:
         close_old_connections()
@@ -198,7 +200,10 @@ def _dispatch_logs_sync(
             if not _should_notify(log, cfg, enforce_recency=enforce_recency):
                 continue
             text = _format_access_log_message(log, cfg)
-            photo_bytes = _resolve_log_photo(log, pic_map.get(log.id, "")) if getattr(cfg, "send_photo", True) else None
+            if getattr(cfg, "send_photo", True):
+                photo_bytes = bytes_map.get(log.id) or _resolve_log_photo(log, pic_map.get(log.id, ""))
+            else:
+                photo_bytes = None
 
             for cid in chat_ids:
                 ok = False
@@ -253,6 +258,7 @@ def notify_access_logs_async(
     logs: Iterable[AccessLog],
     enforce_recency: bool = True,
     picture_urls: Optional[Dict[int, str]] = None,
+    photo_bytes_map: Optional[Dict[int, bytes]] = None,
 ):
     """Yangi AccessLog yozuvlarini bloklamasdan orqa fonda Telegram botga yuboradi."""
     if "test" in sys.argv:
@@ -267,7 +273,7 @@ def notify_access_logs_async(
         return
     threading.Thread(
         target=_dispatch_logs_sync,
-        args=(log_ids, enforce_recency, picture_urls or {}),
+        args=(log_ids, enforce_recency, picture_urls or {}, photo_bytes_map or {}),
         daemon=True,
         name="TelegramNotifyThread",
     ).start()
@@ -288,9 +294,15 @@ def _format_unknown_event_message(ev: UnknownAccessEvent, cfg: TelegramBotSettin
     return "\n".join(lines)
 
 
-def _dispatch_unknown_events_sync(event_ids: List[int], enforce_recency: bool = True):
+def _dispatch_unknown_events_sync(
+    event_ids: List[int],
+    enforce_recency: bool = True,
+    photo_bytes_map: Optional[Dict[int, bytes]] = None,
+):
     """Noma'lum shaxs hodisalarini Telegram chatlariga (iloji bo'lsa kamera rasmi bilan) yuboradi."""
     from django.db import close_old_connections
+
+    bytes_map = photo_bytes_map or {}
 
     try:
         close_old_connections()
@@ -316,12 +328,14 @@ def _dispatch_unknown_events_sync(event_ids: List[int], enforce_recency: bool = 
 
             text = _format_unknown_event_message(ev, cfg)
             photo_bytes = None
-            if getattr(cfg, "send_photo", True) and ev.picture_url and ev.device:
-                try:
-                    from .hikvision_service import fetch_event_photo_from_device
-                    photo_bytes = fetch_event_photo_from_device(ev.device, ev.picture_url)
-                except Exception:
-                    photo_bytes = None
+            if getattr(cfg, "send_photo", True):
+                photo_bytes = bytes_map.get(ev.id)
+                if not photo_bytes and ev.picture_url and ev.device:
+                    try:
+                        from .hikvision_service import fetch_event_photo_from_device
+                        photo_bytes = fetch_event_photo_from_device(ev.device, ev.picture_url)
+                    except Exception:
+                        photo_bytes = None
 
             ev_sent = False
             for cid in chat_ids:
@@ -368,7 +382,11 @@ def _dispatch_unknown_events_sync(event_ids: List[int], enforce_recency: bool = 
             pass
 
 
-def notify_unknown_events_async(event_ids: List[int], enforce_recency: bool = True):
+def notify_unknown_events_async(
+    event_ids: List[int],
+    enforce_recency: bool = True,
+    photo_bytes_map: Optional[Dict[int, bytes]] = None,
+):
     """Noma'lum shaxs hodisalarini orqa fonda Telegram botga yuboradi."""
     if "test" in sys.argv or not event_ids:
         return
@@ -381,7 +399,7 @@ def notify_unknown_events_async(event_ids: List[int], enforce_recency: bool = Tr
         return
     threading.Thread(
         target=_dispatch_unknown_events_sync,
-        args=(list(event_ids), enforce_recency),
+        args=(list(event_ids), enforce_recency, photo_bytes_map or {}),
         daemon=True,
         name="TelegramUnknownNotifyThread",
     ).start()

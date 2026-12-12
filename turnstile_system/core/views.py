@@ -49,6 +49,7 @@ from .attendance_calculator import (
     calculate_daily_attendance,
     calculate_employee_attendance_report,
     _compute_daily_metrics_from_logs,
+    _group_logs_by_shift_date,
     get_local_date_range_bounds,
     get_holiday_dates_in_range,
     get_employee_leave_dates_map,
@@ -378,51 +379,104 @@ def employee_detail(request, pk):
     """Xodim profili — davomat tarixi va statistikasi."""
     employee = get_object_or_404(Employee, pk=pk)
 
+    today = timezone.localdate()
     filter_date = request.GET.get("date", "")
     if filter_date:
         try:
             selected_date = datetime.strptime(filter_date, "%Y-%m-%d").date()
         except ValueError:
-            selected_date = date.today()
+            selected_date = today
     else:
-        selected_date = date.today()
+        selected_date = today
 
     # Aniq kunlik davomat va ishlangan vaqtni hisoblash
     day_att = calculate_daily_attendance(employee, selected_date)
 
-    # So'nggi 30 kunlik kelish/ketish va ish vaqti tarixi (1 ta tezkor so'rov)
-    thirty_days_ago = date.today() - timedelta(days=30)
+    # Oxirgi 30 kunlik to'liq kalendar tarixi (smena, bayram, ta'til va tungi smenalar bilan)
+    hist_end = selected_date if selected_date < (today - timedelta(days=29)) else today
+    hist_start = hist_end - timedelta(days=29)
+    hist_start_dt, hist_end_dt = get_local_date_range_bounds(
+        hist_start,
+        hist_end + (timedelta(days=1) if employee.is_night_shift_employee else timedelta(0)),
+    )
     recent_logs_qs = list(
         AccessLog.objects.filter(
             employee=employee,
-            timestamp__date__gte=thirty_days_ago,
-            timestamp__date__lte=date.today(),
+            timestamp__gte=hist_start_dt,
+            timestamp__lte=hist_end_dt,
         )
         .select_related("device")
         .order_by("timestamp")
     )
-    logs_by_day = {}
-    for l in recent_logs_qs:
-        ld = timezone.localtime(l.timestamp).date()
-        logs_by_day.setdefault(ld, []).append(l)
+    logs_by_day = _group_logs_by_shift_date(employee, recent_logs_qs, hist_start, hist_end)
+    holiday_dates = get_holiday_dates_in_range(hist_start, hist_end)
+    leave_dates = get_employee_leave_dates_map([employee.id], hist_start, hist_end).get(employee.id, set())
 
     lang = request.session.get("lang", "uz")
     w_names = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"] if lang == "ru" else ["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"]
 
     daily_history = []
-    for d in sorted(logs_by_day.keys(), reverse=True):
-        m = _compute_daily_metrics_from_logs(employee, d, logs_by_day[d])
-        ws_sec = int(m.get("worked_seconds", 0) or 0)
-        wh, wm = ws_sec // 3600, (ws_sec % 3600) // 60
-        m["worked_hours_localized"] = f"{wh} ч {wm} мин" if lang == "ru" else m["worked_hours_str"]
-        m["weekday_localized"] = w_names[d.weekday()]
-        daily_history.append(m)
+    history_present_days = 0
+    history_planned_days = 0
+    history_absent_days = 0
+    history_late_days = 0
+    history_total_seconds = 0
+
+    for offset in range(30):
+        d = hist_end - timedelta(days=offset)
+        is_workday = employee.is_working_day(d) and (d not in holiday_dates)
+        if is_workday:
+            history_planned_days += 1
+
+        day_logs = logs_by_day.get(d, [])
+        if day_logs:
+            m = _compute_daily_metrics_from_logs(employee, d, day_logs)
+            ws_sec = int(m.get("worked_seconds", 0) or 0)
+            wh, wm = ws_sec // 3600, (ws_sec % 3600) // 60
+            m["worked_hours_localized"] = f"{wh} ч {wm} мин" if lang == "ru" else m["worked_hours_str"]
+            m["weekday_localized"] = w_names[d.weekday()]
+            m["status_kind"] = "late" if m["is_late"] else "on_time"
+            m["row_filter"] = "issue" if m["is_late"] else "present"
+            daily_history.append(m)
+            history_present_days += 1
+            history_total_seconds += ws_sec
+            if m["is_late"]:
+                history_late_days += 1
+        else:
+            if d in holiday_dates:
+                status_kind = "holiday"
+                row_filter = "off"
+            elif d in leave_dates:
+                status_kind = "leave"
+                row_filter = "off"
+            elif not employee.is_working_day(d):
+                status_kind = "weekend"
+                row_filter = "off"
+            else:
+                status_kind = "absent"
+                row_filter = "issue"
+                history_absent_days += 1
+            daily_history.append({
+                "date": d,
+                "was_present": False,
+                "is_late": False,
+                "late_minutes": 0,
+                "first_entry": "—",
+                "last_exit": "—",
+                "worked_seconds": 0,
+                "worked_hours_localized": "—",
+                "weekday_localized": w_names[d.weekday()],
+                "status_kind": status_kind,
+                "row_filter": row_filter,
+            })
 
     d_sec = int(day_att.get("worked_seconds", 0) or 0)
     dh, dm = d_sec // 3600, (d_sec % 3600) // 60
     day_worked_localized = f"{dh} ч {dm} мин" if lang == "ru" else day_att["worked_hours_str"]
 
-    attendance_days = len(logs_by_day)
+    ht_h = history_total_seconds // 3600
+    ht_m = (history_total_seconds % 3600) // 60
+    history_total_hours = f"{ht_h}:{ht_m:02d}"
 
     return render(request, "core/employee_detail.html", {
         "employee": employee,
@@ -437,7 +491,14 @@ def employee_detail(request, pk):
         "early_leave_minutes": day_att["early_leave_minutes"],
         "lunch_duration": day_att["lunch_duration_minutes"],
         "was_present": day_att["was_present"],
-        "attendance_days": attendance_days,
+        "attendance_days": history_present_days,
+        "history_start": hist_start,
+        "history_end": hist_end,
+        "history_present_days": history_present_days,
+        "history_planned_days": history_planned_days,
+        "history_absent_days": history_absent_days,
+        "history_late_days": history_late_days,
+        "history_total_hours": history_total_hours,
         "daily_history": daily_history,
         "available_dates_json": _get_available_log_dates_json(employee=employee),
         "current_page": "employees",
@@ -2000,6 +2061,22 @@ def employee_photo_view(request, pk):
             pass
 
     raise Http404("Xodim rasmi topilmadi")
+
+
+@login_required
+@require_POST
+def employee_refresh_photo_view(request, pk):
+    """Turniketdan xodim yuz rasmini yuklab profilga saqlaydi va profil sahifasiga qaytaradi."""
+    employee = get_object_or_404(Employee, pk=pk)
+    jpg_bytes = fetch_employee_face_photo(employee.tab_number)
+    if jpg_bytes:
+        filename = f"emp_{employee.id}_{employee.tab_number}.jpg"
+        employee.photo.save(filename, ContentFile(jpg_bytes), save=True)
+        record_audit(request, "SYNC", "EmployeePhoto", employee, "Turniketdan yuz rasmi yangilandi")
+        messages.success(request, "Xodimning yuz rasmi turniketdan muvaffaqiyatli yuklandi!")
+    else:
+        messages.warning(request, "Turniketda bu xodimning yuz rasmi topilmadi.")
+    return redirect("employee_detail", pk=pk)
 
 
 @admin_required

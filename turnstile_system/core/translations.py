@@ -153,6 +153,14 @@ TRANSLATIONS = {
         "early_leave_status": "Erta ketgan",
         "daily_history": "Oxirgi 30 kunlik kelish-ketish tarixi",
         "no_logs_this_day": "Bu kunda yozuv topilmadi",
+        "hist_filter_all": "Barchasi (30 kun)",
+        "hist_filter_present": "Faqat kelganlar",
+        "hist_filter_issues": "Kelmagan va kechikishlar",
+        "hist_status_absent": "Kelmagan",
+        "hist_status_holiday": "Bayram",
+        "hist_status_leave": "Ta'til / Sababli",
+        "hist_status_weekend": "Dam olish",
+        "hist_summary_total": "Jami ish soati",
 
         # Hisobotlar
         "reports_title": "Xodimlarning davomat hisoboti",
@@ -427,6 +435,14 @@ TRANSLATIONS = {
         "early_leave_status": "Ранний уход",
         "daily_history": "История приходов и уходов за 30 дней",
         "no_logs_this_day": "За этот день записей не найдено",
+        "hist_filter_all": "Все (30 дней)",
+        "hist_filter_present": "Только присутствовал",
+        "hist_filter_issues": "Пропуски и опоздания",
+        "hist_status_absent": "Отсутствовал",
+        "hist_status_holiday": "Праздник",
+        "hist_status_leave": "Отпуск / Больничный",
+        "hist_status_weekend": "Выходной",
+        "hist_summary_total": "Всего часов",
 
         # Hisobotlar
         "reports_title": "Отчёт о посещаемости сотрудников",

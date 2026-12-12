@@ -1144,10 +1144,15 @@ class SmartControlV2FeaturesTests(TestCase):
                 "InfoList": [
                     {
                         "time": now_dt.isoformat(timespec="seconds"),
+                        "minor": 22,  # Door Locked — begona shaxs hisoblanmasligi kerak!
+                        "cardNo": "",
+                    },
+                    {
+                        "time": now_dt.isoformat(timespec="seconds"),
                         "minor": 76,
                         "cardNo": "",
                         "pictureURL": "/ISAPI/Streaming/channels/1/picture?snapShotImageID=999",
-                    }
+                    },
                 ],
             }
         }).encode("utf-8")
@@ -1157,11 +1162,20 @@ class SmartControlV2FeaturesTests(TestCase):
         res = fetch_logs_from_turnstile(dev, start_override=now_dt - timedelta(minutes=1), end_override=now_dt + timedelta(minutes=1))
         self.assertEqual(res["saved"], 1)
         self.assertEqual(Employee.objects.count(), emp_before)  # begona shaxs xodim sifatida qo'shilmaydi
+        self.assertEqual(UnknownAccessEvent.objects.count(), 1)
+        self.assertFalse(UnknownAccessEvent.objects.filter(event_minor=22).exists())
+        sent_cond = mock_isapi.call_args_list[0][1]["json"]["AcsEventCond"]
+        self.assertTrue(sent_cond.get("picEnable"))
+
         ev = UnknownAccessEvent.objects.first()
         self.assertIsNotNone(ev)
         self.assertEqual(ev.event_minor, 76)
 
-        _dispatch_unknown_events_sync([ev.id], enforce_recency=False)
+        _dispatch_unknown_events_sync(
+            [ev.id],
+            enforce_recency=False,
+            photo_bytes_map={ev.id: b"\xff\xd8\xff\xe0SESSIONJPG\xff\xd9"},
+        )
         ev.refresh_from_db()
         self.assertTrue(ev.notified_telegram)
         mock_tg.assert_called()
@@ -1399,6 +1413,78 @@ class SmartControlV2FeaturesTests(TestCase):
         status_res = self.client.get(reverse("system_update_status"))
         self.assertEqual(status_res.status_code, 200)
         self.assertIn("progress", status_res.json())
+
+    @patch("core.hikvision_service._session_isapi_call")
+    def test_fdsearch_face_photo_and_refresh_endpoint(self, mock_sess_call):
+        """FDLib/FDSearch -> faceURL orqali xodim rasmini yuklash va POST /photo/refresh/ xatosiz ishlashi."""
+        import requests
+        from core.hikvision_service import fetch_employee_face_photo
+
+        TurnstileDevice.objects.create(
+            name="Kirish FD", ip_address="192.168.1.10", port=80, username="admin", password="123", is_active=True
+        )
+        r_search = requests.Response()
+        r_search.status_code = 200
+        r_search._content = json.dumps({
+            "MatchList": [{"FPID": "501", "faceURL": "http://192.168.1.10/LOCALS/pic/enrlFace/0/test.jpg@WEB1"}]
+        }).encode("utf-8")
+
+        fake_jpg = b"\xff\xd8\xff\xe0" + (b"X" * 600) + b"\xff\xd9"
+        r_img = requests.Response()
+        r_img.status_code = 200
+        r_img._content = fake_jpg
+
+        mock_sess_call.side_effect = [r_search, r_img]
+        got = fetch_employee_face_photo(self.emp.tab_number)
+        self.assertEqual(got, fake_jpg)
+
+        self.client.force_login(self.admin_user)
+        with patch("core.views.fetch_employee_face_photo", return_value=fake_jpg):
+            res_ok = self.client.post(reverse("employee_refresh_photo", kwargs={"pk": self.emp.id}))
+            self.assertRedirects(res_ok, reverse("employee_detail", kwargs={"pk": self.emp.id}))
+            self.emp.refresh_from_db()
+            self.assertTrue(bool(self.emp.photo))
+            self.emp.photo.delete(save=False)
+
+        with patch("core.views.fetch_employee_face_photo", return_value=None):
+            res_missing = self.client.post(reverse("employee_refresh_photo", kwargs={"pk": self.emp.id}))
+            self.assertRedirects(res_missing, reverse("employee_detail", kwargs={"pk": self.emp.id}))
+
+    def test_employee_detail_full_30_day_history_statuses(self):
+        """Xodim profilidagi 30 kunlik tarix barcha 30 kunni va holatlarni to'g'ri chiqarishi."""
+        from core.models import Holiday, EmployeeLeave
+
+        tz = timezone.get_current_timezone()
+        d_on_time = date(2025, 11, 3)   # Dushanba - vaqtida
+        d_late = date(2025, 11, 4)      # Seshanba - kechikkan
+        d_holiday = date(2025, 11, 5)   # Chorshanba - bayram
+        d_leave = date(2025, 11, 6)     # Payshanba - ta'til
+        # 2025-11-07 Juma - kelmagan; 2025-11-08 Shanba - dam olish
+
+        AccessLog.objects.create(
+            employee=self.emp, action="KIRISH", timestamp=timezone.make_aware(datetime.combine(d_on_time, time(8, 55)), tz)
+        )
+        AccessLog.objects.create(
+            employee=self.emp, action="CHIQISH", timestamp=timezone.make_aware(datetime.combine(d_on_time, time(18, 5)), tz)
+        )
+        AccessLog.objects.create(
+            employee=self.emp, action="KIRISH", timestamp=timezone.make_aware(datetime.combine(d_late, time(9, 25)), tz)
+        )
+        Holiday.objects.create(date=d_holiday, name="Test bayrami")
+        EmployeeLeave.objects.create(employee=self.emp, leave_type="TATIL", start_date=d_leave, end_date=d_leave)
+
+        self.client.force_login(self.admin_user)
+        res = self.client.get(reverse("employee_detail", kwargs={"pk": self.emp.id}) + "?date=2025-11-10")
+        self.assertEqual(res.status_code, 200)
+        hist = res.context["daily_history"]
+        self.assertEqual(len(hist), 30)
+        by_date = {row["date"]: row for row in hist}
+        self.assertEqual(by_date[d_on_time]["status_kind"], "on_time")
+        self.assertEqual(by_date[d_late]["status_kind"], "late")
+        self.assertEqual(by_date[d_holiday]["status_kind"], "holiday")
+        self.assertEqual(by_date[d_leave]["status_kind"], "leave")
+        self.assertEqual(by_date[date(2025, 11, 7)]["status_kind"], "absent")
+        self.assertEqual(by_date[date(2025, 11, 8)]["status_kind"], "weekend")
 
 
 
