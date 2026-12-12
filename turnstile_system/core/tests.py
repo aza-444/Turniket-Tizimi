@@ -1272,16 +1272,31 @@ class SmartControlV2FeaturesTests(TestCase):
         self.assertEqual(pdf_res["Content-Type"], "application/pdf")
 
     def test_app_launcher_imports_cleanly(self):
-        """app_launcher.py sintaksisi va asosiy funksiyalari xatosiz yuklanishi."""
+        """app_launcher.py sintaksisi va o'rnatish GUI oynasi xatosiz yaratilishi."""
         import importlib.util
+        import logging
+        import re
+        import tkinter as tk
         from pathlib import Path
 
         launcher_path = Path(__file__).resolve().parent.parent / "app_launcher.py"
+        src = launcher_path.read_text(encoding="utf-8")
+        self.assertIsNone(
+            re.search(r"font=\([^)]*\.\d", src),
+            "Tkinter float font size (masalan 8.5/9.5) TclError keltirib chiqaradi!",
+        )
+
         spec = importlib.util.spec_from_file_location("app_launcher_qa", str(launcher_path))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         self.assertTrue(callable(mod._run_install_gui))
         self.assertTrue(callable(mod.create_desktop_shortcut))
+
+        try:
+            mod._run_install_gui(logging.getLogger("test_gui"), _dry_run=True)
+        except tk.TclError as exc:
+            if "no display name" not in str(exc).lower():
+                raise
 
     def test_license_clock_rollback_protection(self):
         """Soatni orqaga burishga qarshi himoya (last_seen_at va oxirgi turniket logi bilan solishtirish)."""
