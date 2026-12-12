@@ -3,6 +3,8 @@
 import ctypes
 import os
 import re
+import subprocess
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -57,23 +59,91 @@ def _is_trusted_github_asset_url(url: str) -> bool:
     return any(u.startswith(prefix) for prefix in _TRUSTED_ASSET_PREFIXES)
 
 
-def _pick_installer_asset(assets: List[Dict]) -> Optional[Dict]:
-    """GitHub Release assetlaridan Windows Setup.exe faylini tanlaydi."""
+def _is_running_as_admin() -> bool:
+    """Jarayon Windows Administrator yoki NT AUTHORITY\\SYSTEM huquqida ishlayaptimi."""
+    if os.name != "nt":
+        return False
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def _clean_pyinstaller_env() -> Dict[str, str]:
+    """Yangi ishga tushadigan .exe eski jarayonning _MEI vaqtinchalik papkasini meros olmasligi uchun muhitni tozalaydi."""
+    env = dict(os.environ)
+    for var in ("_MEIPASS2", "TCL_LIBRARY", "TK_LIBRARY", "PYTHONHOME", "PYTHONPATH"):
+        env.pop(var, None)
+    meipass = getattr(sys, "_MEIPASS", "")
+    if meipass and "PATH" in env:
+        mei_lower = os.path.normcase(os.path.normpath(str(meipass)))
+        parts = [
+            p for p in env["PATH"].split(os.pathsep)
+            if p and os.path.normcase(os.path.normpath(p)) != mei_lower
+        ]
+        env["PATH"] = os.pathsep.join(parts)
+    return env
+
+
+def _pick_installer_asset(assets: List[Dict], prefer_standalone: bool = False) -> Optional[Dict]:
+    """GitHub Release assetlaridan mos Windows .exe faylini tanlaydi."""
     if not assets:
         return None
-    for a in assets:
-        if str(a.get("name", "")).lower().endswith("setup.exe"):
-            return a
-    for a in assets:
-        if str(a.get("name", "")).lower().endswith(".exe"):
-            return a
+    if prefer_standalone:
+        for a in assets:
+            n = str(a.get("name", "")).lower()
+            if n.endswith(".exe") and not n.endswith("setup.exe"):
+                return a
+        for a in assets:
+            if str(a.get("name", "")).lower().endswith("setup.exe"):
+                return a
+    else:
+        for a in assets:
+            if str(a.get("name", "")).lower().endswith("setup.exe"):
+                return a
+        for a in assets:
+            if str(a.get("name", "")).lower().endswith(".exe"):
+                return a
     return None
 
 
-def _launch_windows_installer(exe_path: Path) -> Tuple[bool, str]:
-    """Yuklab olingan o'rnatuvchini Windows UAC (admin) orqali ishga tushiradi."""
+def _launch_windows_installer(
+    exe_path: Path,
+    silent_mode: bool = False,
+    is_iexpress_setup: bool = False,
+) -> Tuple[bool, str]:
+    """Yuklab olingan yangilanuvchini ishga tushiradi (xizmatda fonda jim, oddiy rejimda UAC bilan)."""
     if os.name != "nt":
         return False, "Avtomatik o'rnatish faqat Windows tizimida ishlaydi."
+
+    if silent_mode:
+        try:
+            detached = 0x00000008  # DETACHED_PROCESS
+            new_group = 0x00000200  # CREATE_NEW_PROCESS_GROUP
+            no_window = 0x08000000  # CREATE_NO_WINDOW
+            inner_cmd = (
+                f'"{exe_path}" /Q'
+                if is_iexpress_setup
+                else f'"{exe_path}" --install --silent'
+            )
+            # Avval HTTP status javobi mijozga qaytib ulgurishi uchun 2 soniya kutib keyin yangilaymiz
+            cmd_str = f"timeout /t 2 /nobreak >nul & {inner_cmd}"
+            subprocess.Popen(
+                ["cmd.exe", "/c", cmd_str],
+                cwd=str(exe_path.parent),
+                env=_clean_pyinstaller_env(),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=detached | new_group | no_window,
+            )
+            return (
+                True,
+                "Yangilanish fonda avtomatik o'rnatilmoqda va server qayta ishga tushmoqda (15-25 soniya kuting)...",
+            )
+        except Exception as exc:
+            return False, f"Fonda yangilashni boshlashda xato: {exc}. Fayl manzili: {exe_path}"
+
     try:
         rc = ctypes.windll.shell32.ShellExecuteW(
             None,
@@ -160,7 +230,7 @@ def check_for_updates(timeout: int = 8) -> Dict:
 
 
 def download_and_launch_update(allow_reinstall: bool = False) -> Tuple[bool, str]:
-    """GitHub Releases dan Setup.exe ni yuklab olib Windows UAC orqali ishga tushiradi."""
+    """GitHub Releases dan .exe ni yuklab olib Windows xizmatini avtomatik yangilaydi."""
     _set_install_state(
         running=True,
         stage="checking",
@@ -189,7 +259,8 @@ def download_and_launch_update(allow_reinstall: bool = False) -> Tuple[bool, str
         )
         return True, msg
 
-    asset = _pick_installer_asset(info.get("assets") or [])
+    is_admin_proc = _is_running_as_admin()
+    asset = _pick_installer_asset(info.get("assets") or [], prefer_standalone=is_admin_proc)
     if not asset:
         msg = "Relizda Windows o'rnatuvchi (.exe) fayli topilmadi."
         _set_install_state(running=False, stage="error", progress=0, message=msg)
@@ -201,9 +272,9 @@ def download_and_launch_update(allow_reinstall: bool = False) -> Tuple[bool, str
         _set_install_state(running=False, stage="error", progress=0, message=msg)
         return False, msg
 
-    safe_name = os.path.basename(str(asset.get("name") or "TurniketTizimi_Setup.exe"))
-    if not safe_name.lower().endswith(".exe"):
-        safe_name = "TurniketTizimi_Setup.exe"
+    is_setup_pkg = str(asset.get("name", "")).lower().endswith("setup.exe")
+    # Muhim: TurniketTizimi.exe nomini qo'ymaymiz — aks holda eski xizmat tasklist bo'yicha o'z yangilagichini to'xtatib qo'ymaydi!
+    safe_name = "TurniketTizimi_Setup.exe" if is_setup_pkg else "SmartControl_Updater.exe"
 
     target_dir = Path(tempfile.gettempdir()) / "SmartControl_Updates"
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -282,11 +353,22 @@ def download_and_launch_update(allow_reinstall: bool = False) -> Tuple[bool, str
         file_path=str(dest_path),
     )
 
-    ok_launch, launch_msg = _launch_windows_installer(dest_path)
+    ok_launch, launch_msg = _launch_windows_installer(
+        dest_path,
+        silent_mode=is_admin_proc,
+        is_iexpress_setup=is_setup_pkg,
+    )
+    if ok_launch:
+        final_stage = "restarting" if is_admin_proc else "done"
+        final_pct = 98 if is_admin_proc else 100
+    else:
+        final_stage = "error"
+        final_pct = 97
+
     _set_install_state(
         running=False,
-        stage="done" if ok_launch else "error",
-        progress=100 if ok_launch else 97,
+        stage=final_stage,
+        progress=final_pct,
         message=launch_msg,
         file_path=str(dest_path),
     )

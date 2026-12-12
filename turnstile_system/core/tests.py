@@ -1357,7 +1357,7 @@ class SmartControlV2FeaturesTests(TestCase):
     @patch("core.update_service.requests.get")
     @patch("core.update_service.check_for_updates")
     def test_one_click_update_install_and_status_endpoints(self, mock_check, mock_get, mock_launch):
-        """1 bosishda yangilanishni yuklab olish, UAC chaqirish va endpoint ruxsatlari."""
+        """1 bosishda yangilanishni yuklab olish (oddiy rejim UAC + SYSTEM xizmat jim rejimi) va endpointlar."""
         from pathlib import Path
         from core.update_service import download_and_launch_update, get_update_install_status
 
@@ -1370,11 +1370,18 @@ class SmartControlV2FeaturesTests(TestCase):
             "release_notes": "New features",
             "html_url": "https://github.com/aza-444/Turniket-Tizimi/releases/tag/v2.5.0",
             "published_at": "2026-12-12",
-            "assets": [{
-                "name": "TurniketTizimi_Setup.exe",
-                "size_mb": 1.0,
-                "download_url": "https://github.com/aza-444/Turniket-Tizimi/releases/download/v2.5.0/TurniketTizimi_Setup.exe",
-            }],
+            "assets": [
+                {
+                    "name": "TurniketTizimi.exe",
+                    "size_mb": 26.0,
+                    "download_url": "https://github.com/aza-444/Turniket-Tizimi/releases/download/v2.5.0/TurniketTizimi.exe",
+                },
+                {
+                    "name": "TurniketTizimi_Setup.exe",
+                    "size_mb": 25.0,
+                    "download_url": "https://github.com/aza-444/Turniket-Tizimi/releases/download/v2.5.0/TurniketTizimi_Setup.exe",
+                },
+            ],
             "error": "",
         }
 
@@ -1386,16 +1393,34 @@ class SmartControlV2FeaturesTests(TestCase):
         stream_resp.__exit__.return_value = False
         mock_get.return_value = stream_resp
 
-        ok, msg = download_and_launch_update()
-        self.assertTrue(ok, msg)
-        st = get_update_install_status()
-        self.assertEqual(st["stage"], "done")
-        self.assertEqual(st["progress"], 100)
-        dl_path = Path(st["file_path"])
-        self.assertTrue(dl_path.is_file())
-        mock_launch.assert_called_once_with(dl_path)
-        if dl_path.exists():
-            dl_path.unlink()
+        # 1. Oddiy (non-admin) holat -> Setup.exe + UAC
+        with patch("core.update_service._is_running_as_admin", return_value=False):
+            ok, msg = download_and_launch_update()
+            self.assertTrue(ok, msg)
+            st = get_update_install_status()
+            self.assertEqual(st["stage"], "done")
+            self.assertEqual(st["progress"], 100)
+            dl_path = Path(st["file_path"])
+            self.assertTrue(dl_path.is_file())
+            self.assertEqual(dl_path.name, "TurniketTizimi_Setup.exe")
+            mock_launch.assert_called_with(dl_path, silent_mode=False, is_iexpress_setup=True)
+            if dl_path.exists():
+                dl_path.unlink()
+
+        # 2. Windows Service (SYSTEM / Admin) holat -> mustaqil exe + jim yangilash (restarting)
+        mock_launch.reset_mock()
+        with patch("core.update_service._is_running_as_admin", return_value=True):
+            ok2, msg2 = download_and_launch_update()
+            self.assertTrue(ok2, msg2)
+            st2 = get_update_install_status()
+            self.assertEqual(st2["stage"], "restarting")
+            self.assertEqual(st2["progress"], 98)
+            dl_path2 = Path(st2["file_path"])
+            self.assertTrue(dl_path2.is_file())
+            self.assertEqual(dl_path2.name, "SmartControl_Updater.exe")
+            mock_launch.assert_called_once_with(dl_path2, silent_mode=True, is_iexpress_setup=False)
+            if dl_path2.exists():
+                dl_path2.unlink()
 
         # Endpointlar ruxsati va javoblari
         hr_user = User.objects.create_user(username="hr_upd", password="StrongPassword!1")

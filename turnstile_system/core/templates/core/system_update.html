@@ -79,6 +79,11 @@
                                     class="btn btn-outline-primary one-click-update-btn">
                                 <i class="fa-solid fa-rotate-right me-1"></i> {{ t.upd_reinstall_btn }}
                             </button>
+                            {% for asset in update_info.assets %}
+                                <a href="{{ asset.download_url }}" target="_blank" class="btn btn-outline-success">
+                                    <i class="fa-solid fa-download me-1"></i> {{ asset.name }} ({{ asset.size_mb }} MB)
+                                </a>
+                            {% endfor %}
                             <a href="{{ update_info.html_url }}" target="_blank" class="btn btn-outline-secondary">
                                 <i class="fa-brands fa-github me-1"></i> {{ t.upd_release_page }}
                             </a>
@@ -119,12 +124,21 @@
     const barEl = document.getElementById('updateInstallBar');
     const alertEl = document.getElementById('updateInstallAlert');
     let pollTimer = null;
+    let awaitingRestart = false;
+    let sawDisconnect = false;
 
     function getCsrfToken() {
         const inp = document.querySelector('input[name="csrfmiddlewaretoken"]');
         if (inp) return inp.value;
         const m = document.cookie.match(/csrftoken=([^;]+)/);
         return m ? decodeURIComponent(m[1]) : '';
+    }
+
+    function stopPolling() {
+        if (pollTimer) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+        }
     }
 
     function renderStatus(st) {
@@ -135,7 +149,19 @@
         pctEl.textContent = pct + '%';
         msgEl.textContent = st.message || '...';
 
-        if (st.stage === 'done') {
+        if (st.stage === 'restarting') {
+            awaitingRestart = true;
+            barEl.style.width = '98%';
+            pctEl.textContent = '98%';
+            barEl.classList.remove('bg-danger');
+            barEl.classList.add('progress-bar-animated', 'bg-success');
+            pctEl.className = 'badge bg-info text-dark';
+            alertEl.className = 'alert alert-info mt-2 mb-0 py-2 small';
+            alertEl.textContent = st.message || "Server yangilanib qayta ishga tushmoqda (15-25 soniya)... Sahifa avtomatik yangilanadi.";
+            alertEl.classList.remove('d-none');
+            buttons.forEach(b => b.disabled = true);
+        } else if (st.stage === 'done') {
+            awaitingRestart = false;
             barEl.classList.remove('progress-bar-animated', 'bg-danger');
             barEl.classList.add('bg-success');
             pctEl.className = 'badge bg-success';
@@ -143,8 +169,9 @@
             alertEl.textContent = st.message || 'Tayyor!';
             alertEl.classList.remove('d-none');
             buttons.forEach(b => b.disabled = false);
-            if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+            stopPolling();
         } else if (st.stage === 'error') {
+            awaitingRestart = false;
             barEl.classList.remove('progress-bar-animated', 'bg-success');
             barEl.classList.add('bg-danger');
             pctEl.className = 'badge bg-danger';
@@ -152,7 +179,7 @@
             alertEl.textContent = st.message || 'Xatolik yuz berdi.';
             alertEl.classList.remove('d-none');
             buttons.forEach(b => b.disabled = false);
-            if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+            stopPolling();
         } else {
             barEl.classList.remove('bg-danger');
             barEl.classList.add('progress-bar-animated', 'bg-success');
@@ -166,14 +193,33 @@
             const res = await fetch("{% url 'system_update_status' %}", { cache: 'no-store' });
             if (res.ok) {
                 const st = await res.json();
+                if (awaitingRestart && (st.stage === 'idle' || sawDisconnect)) {
+                    awaitingRestart = false;
+                    sawDisconnect = false;
+                    stopPolling();
+                    renderStatus({
+                        stage: 'done',
+                        progress: 100,
+                        message: "Yangilanish muvaffaqiyatli o'rnatildi! Sahifa yangilanmoqda..."
+                    });
+                    setTimeout(function () { window.location.reload(); }, 1500);
+                    return;
+                }
                 renderStatus(st);
             }
-        } catch (e) {}
+        } catch (e) {
+            if (awaitingRestart && box && msgEl) {
+                sawDisconnect = true;
+                msgEl.textContent = "Server qayta ishga tushmoqda... Iltimos kuting...";
+            }
+        }
     }
 
     buttons.forEach(btn => {
         btn.addEventListener('click', async function() {
             const reinstall = btn.getAttribute('data-reinstall') || '0';
+            awaitingRestart = false;
+            sawDisconnect = false;
             buttons.forEach(b => b.disabled = true);
             if (box) box.classList.remove('d-none');
             if (alertEl) alertEl.classList.add('d-none');
@@ -193,21 +239,21 @@
                     renderStatus({ stage: 'error', progress: 0, message: data.message });
                     return;
                 }
-                if (pollTimer) clearInterval(pollTimer);
-                pollTimer = setInterval(pollStatus, 800);
+                stopPolling();
+                pollTimer = setInterval(pollStatus, 1200);
             } catch (err) {
                 renderStatus({ stage: 'error', progress: 0, message: String(err) });
             }
         });
     });
 
-    {% if install_status.running %}
+    {% if install_status.running or install_status.stage == 'restarting' %}
         renderStatus({
             stage: "{{ install_status.stage|escapejs }}",
             progress: {{ install_status.progress|default:0 }},
             message: "{{ install_status.message|escapejs }}"
         });
-        pollTimer = setInterval(pollStatus, 800);
+        pollTimer = setInterval(pollStatus, 1200);
     {% endif %}
 })();
 </script>
