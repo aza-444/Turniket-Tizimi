@@ -13,7 +13,15 @@
         </nav>
         <h2 class="fw-bold text-dark mb-0">{{ employee.full_name }}</h2>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex flex-wrap gap-2">
+        {% if request.user.is_superuser or request.user.profile.is_hr %}
+        <form action="{% url 'employee_push_turnstiles' pk=employee.id %}" method="post" class="d-inline">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-success shadow-sm" title="Xodim, karta va yuz rasmini barcha faol turniketlarga yuborish">
+                <i class="fa-solid fa-upload me-1"></i> {{ t.push_to_turnstiles_btn }}
+            </button>
+        </form>
+        {% endif %}
         <a href="{% url 'attendance_edit' pk=employee.id %}?date={{ selected_date|date:'Y-m-d' }}" class="btn btn-warning text-dark fw-semibold shadow-sm">
             <i class="fa-solid fa-clock-rotate-left me-1"></i> {{ t.attendance_edit_title }}
         </a>
@@ -29,6 +37,7 @@
         <div class="card border-0 shadow-sm rounded-3">
             <div class="card-body p-4 text-center">
                 <div class="position-relative mx-auto mb-3" style="width: 96px; height: 96px;">
+                    {% if employee.photo %}
                     <img
                         src="{% url 'employee_photo' pk=employee.id %}"
                         alt="{{ employee.full_name }}"
@@ -39,10 +48,15 @@
                     <div class="avatar-placeholder rounded-circle bg-primary bg-opacity-10 text-primary w-100 h-100 d-none d-flex align-items-center justify-content-center" style="font-size: 2.2rem;">
                         <i class="fa-solid fa-user"></i>
                     </div>
+                    {% else %}
+                    <div class="avatar-placeholder rounded-circle bg-primary bg-opacity-10 text-primary w-100 h-100 d-flex align-items-center justify-content-center" style="font-size: 2.2rem;">
+                        <i class="fa-solid fa-user"></i>
+                    </div>
+                    {% endif %}
                 </div>
                 <div class="mb-2">
                     <a href="{% url 'employee_photo' pk=employee.id %}?refresh=1" target="_blank" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size: 0.72rem;" title="Turniketdan yuz rasmini qayta yuklash">
-                        <i class="fa-solid fa-camera-rotate me-1"></i>Rasmni yangilash
+                        <i class="fa-solid fa-camera-rotate me-1"></i>{{ t.refresh_photo }}
                     </a>
                 </div>
                 <h4 class="fw-bold mb-1">{{ employee.full_name }}</h4>
@@ -69,7 +83,7 @@
                     <div class="mb-3">
                         <small class="text-muted d-block">{{ t.schedule }}</small>
                         <span class="fw-semibold text-primary">
-                            <i class="fa-solid fa-business-time me-1"></i> {{ employee.schedule.name|default:"Standart rejim" }}
+                            <i class="fa-solid fa-business-time me-1"></i> {{ employee.schedule.name|default:t.standard_schedule_label }}
                         </span>
                     </div>
                     <div class="mb-3">
@@ -97,8 +111,8 @@
                         <span>{{ employee.phone|default:"—" }}</span>
                     </div>
                     <div>
-                        <small class="text-muted d-block">Oxirgi 30 kunlik davomat</small>
-                        <span class="fw-bold text-success">{{ attendance_days }} kun</span>
+                        <small class="text-muted d-block">{{ t.last_30_days_att }}</small>
+                        <span class="fw-bold text-success">{{ attendance_days }} {{ t.days_unit }}</span>
                     </div>
                 </div>
             </div>
@@ -171,7 +185,7 @@
                                 <th>#</th>
                                 <th>{{ t.time }}</th>
                                 <th>{{ t.action }}</th>
-                                <th>Turniket</th>
+                                <th>{{ t.device_label }}</th>
                                 <th>{{ t.note }}</th>
                             </tr>
                         </thead>
@@ -227,12 +241,12 @@
                             <tr>
                                 <td>
                                     <a href="?date={{ d.date|date:'Y-m-d' }}" class="fw-semibold text-decoration-none {% if d.date == selected_date %}text-primary{% else %}text-dark{% endif %}">
-                                        {{ d.date|date:"d.m.Y (D)" }}
+                                        {{ d.date|date:"d.m.Y" }} ({{ d.weekday_localized }})
                                     </a>
                                 </td>
                                 <td class="text-center font-monospace text-success fw-semibold">{{ d.first_entry }}</td>
                                 <td class="text-center font-monospace text-dark fw-semibold">{{ d.last_exit }}</td>
-                                <td class="text-center font-monospace fw-bold text-primary">{{ d.worked_hours_str }}</td>
+                                <td class="text-center font-monospace fw-bold text-primary">{{ d.worked_hours_localized }}</td>
                                 <td class="text-center">
                                     {% if d.is_late %}
                                         <span class="badge bg-danger-subtle text-danger">{{ t.late_status }} (+{{ d.late_minutes }} {{ t.minutes }})</span>

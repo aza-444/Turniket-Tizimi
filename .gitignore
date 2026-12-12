@@ -3,6 +3,8 @@
 *.env
 !.env.example
 !.env_template
+issued_licenses.csv
+license_keygen.py
 
 # Virtual muhitlar va IDE
 venv/
@@ -36,6 +38,7 @@ Yuklangan_Videolar/
 *.jpeg
 *.png
 !core/static/**/*
+!turnstile_system/core/static/**/*
 
 # PyInstaller va build artefaktlari
 build/

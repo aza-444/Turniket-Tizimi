@@ -14,7 +14,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 import requests
 from django.utils import timezone
 
-from .models import AccessLog, TelegramBotSettings
+from .models import AccessLog, TelegramBotSettings, UnknownAccessEvent
 
 logger = logging.getLogger(__name__)
 
@@ -271,6 +271,156 @@ def notify_access_logs_async(
         daemon=True,
         name="TelegramNotifyThread",
     ).start()
+
+
+def _format_unknown_event_message(ev: UnknownAccessEvent, cfg: TelegramBotSettings) -> str:
+    """Turniketdan o'tgan noma'lum shaxs (begona yuz/karta) uchun Telegram xabarini shakllantiradi."""
+    local_ts = timezone.localtime(ev.timestamp)
+    time_str = local_ts.strftime("%d.%m.%Y %H:%M:%S")
+    lines = ["🚨 <b>NOMA'LUM SHAXS (RO'YXATDA YO'Q)</b>", ""]
+    if ev.reason:
+        lines.append(f"⚠️ <b>Holat:</b> {html.escape(ev.reason)}")
+    if ev.card_no:
+        lines.append(f"💳 <b>Karta / ID:</b> <code>{html.escape(ev.card_no)}</code>")
+    if cfg.include_device and ev.device:
+        lines.append(f"🚪 <b>Turniket:</b> {html.escape(ev.device.name)}")
+    lines.append(f"🕒 <b>Vaqt:</b> <code>{time_str}</code>")
+    return "\n".join(lines)
+
+
+def _dispatch_unknown_events_sync(event_ids: List[int], enforce_recency: bool = True):
+    """Noma'lum shaxs hodisalarini Telegram chatlariga (iloji bo'lsa kamera rasmi bilan) yuboradi."""
+    from django.db import close_old_connections
+
+    try:
+        close_old_connections()
+        cfg = TelegramBotSettings.get_solo()
+        if not cfg.is_enabled or not cfg.bot_token or not getattr(cfg, "notify_unknown_persons", True):
+            return
+        chat_ids = cfg.get_chat_id_list()
+        if not chat_ids:
+            return
+
+        events = list(
+            UnknownAccessEvent.objects.filter(id__in=event_ids, notified_telegram=False)
+            .select_related("device")
+            .order_by("timestamp")
+        )
+        now = timezone.now()
+        sent_count = 0
+        last_err = ""
+
+        for ev in events:
+            if enforce_recency and abs((now - ev.timestamp).total_seconds()) > MAX_EVENT_AGE_MINUTES * 60:
+                continue
+
+            text = _format_unknown_event_message(ev, cfg)
+            photo_bytes = None
+            if getattr(cfg, "send_photo", True) and ev.picture_url and ev.device:
+                try:
+                    from .hikvision_service import fetch_event_photo_from_device
+                    photo_bytes = fetch_event_photo_from_device(ev.device, ev.picture_url)
+                except Exception:
+                    photo_bytes = None
+
+            ev_sent = False
+            for cid in chat_ids:
+                ok = False
+                err = ""
+                if photo_bytes:
+                    ok, _, err = _telegram_api_request(
+                        cfg.bot_token,
+                        "sendPhoto",
+                        payload={"chat_id": cid, "caption": text, "parse_mode": "HTML"},
+                        files={"photo": ("unknown.jpg", photo_bytes, "image/jpeg")},
+                    )
+                if not ok:
+                    ok, _, err = _telegram_api_request(
+                        cfg.bot_token,
+                        "sendMessage",
+                        payload={"chat_id": cid, "text": text, "parse_mode": "HTML"},
+                    )
+                if ok:
+                    sent_count += 1
+                    ev_sent = True
+                else:
+                    last_err = f"Chat {cid}: {err}"
+
+            if ev_sent:
+                ev.notified_telegram = True
+                ev.save(update_fields=["notified_telegram"])
+
+        if sent_count > 0 or last_err:
+            cfg.total_sent = (cfg.total_sent or 0) + sent_count
+            if sent_count > 0:
+                cfg.last_sent_at = timezone.now()
+                if not last_err:
+                    cfg.last_error = ""
+            if last_err:
+                cfg.last_error = last_err[:500]
+            cfg.save(update_fields=["total_sent", "last_sent_at", "last_error", "updated_at"])
+    except Exception as exc:
+        logger.error("[TELEGRAM] Unknown event dispatch xatosi: %s", exc)
+    finally:
+        try:
+            close_old_connections()
+        except Exception:
+            pass
+
+
+def notify_unknown_events_async(event_ids: List[int], enforce_recency: bool = True):
+    """Noma'lum shaxs hodisalarini orqa fonda Telegram botga yuboradi."""
+    if "test" in sys.argv or not event_ids:
+        return
+    try:
+        if not TelegramBotSettings.objects.filter(
+            pk=1, is_enabled=True, notify_unknown_persons=True
+        ).exclude(bot_token="").exists():
+            return
+    except Exception:
+        return
+    threading.Thread(
+        target=_dispatch_unknown_events_sync,
+        args=(list(event_ids), enforce_recency),
+        daemon=True,
+        name="TelegramUnknownNotifyThread",
+    ).start()
+
+
+def record_and_notify_unknown_event(
+    device,
+    event_dt,
+    event_minor: int = 0,
+    card_no: str = "",
+    reason: str = "",
+    picture_url: str = "",
+    notify: bool = True,
+    enforce_recency: bool = True,
+) -> Optional[UnknownAccessEvent]:
+    """Noma'lum shaxs hodisasini dublikatsiz saqlaydi va kerak bo'lsa Telegramga yuboradi."""
+    if timezone.is_naive(event_dt):
+        event_dt = timezone.make_aware(event_dt)
+
+    dup_qs = UnknownAccessEvent.objects.filter(
+        device=device,
+        event_minor=int(event_minor or 0),
+        timestamp__gte=event_dt - timedelta(seconds=2),
+        timestamp__lte=event_dt + timedelta(seconds=2),
+    )
+    if dup_qs.exists():
+        return None
+
+    ev = UnknownAccessEvent.objects.create(
+        device=device,
+        timestamp=event_dt,
+        event_minor=int(event_minor or 0),
+        card_no=str(card_no or "")[:80],
+        reason=str(reason or "Noma'lum shaxs")[:150],
+        picture_url=str(picture_url or ""),
+    )
+    if notify:
+        notify_unknown_events_async([ev.id], enforce_recency=enforce_recency)
+    return ev
 
 
 def send_test_telegram_message(token: str, chat_ids: List[str]) -> Tuple[bool, str]:

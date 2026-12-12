@@ -1,4 +1,4 @@
-name: Build TurniketTizimi Windows Installer
+name: Build Smart Control Windows Installer
 
 on:
   push:
@@ -39,10 +39,10 @@ jobs:
       - name: Publish Release with Setup.exe
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0-latest
-          name: Turniket Tizimi (Windows 1-Click Installer)
+          tag_name: v2.0.0
+          name: Smart Control v2.0 (Windows 1-Click Installer)
           body: |
-            ### Tizimni 1 bosishda o'rnatish (Python shart emas!)
+            ### Smart Control v2.0 — 1 bosishda o'rnatish (Python shart emas!)
             1. Pastdan **`TurniketTizimi_Setup.exe`** faylini yuklab oling.
             2. Ikki marta bosing va **"Yes"** tugmasini tasdiqlang.
             3. O'rnatuvchi hammasini (Python muhiti, barcha kutubxonalar, ma'lumotlar bazasi, Windows yonganda avtomatik ishga tushadigan xizmat va 8008-port) o'zi avtomatik sozlaydi hamda **`http://127.0.0.1:8008/`** ni ochadi.

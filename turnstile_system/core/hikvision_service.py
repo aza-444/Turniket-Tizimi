@@ -6,7 +6,9 @@ eshikni masofadan ochish va qurilmalarni boshqarish.
 """
 
 import hashlib
+import json
 import logging
+import os
 import threading
 import time
 from datetime import datetime, timedelta
@@ -24,6 +26,19 @@ from django.utils import timezone
 from .models import Employee, Department, AccessLog, TurnstileDevice, WorkSchedule
 
 logger = logging.getLogger(__name__)
+
+# Turniketda bazada bo'lmagan/rad etilgan/begona shaxs minor kodlari
+_HIKVISION_UNKNOWN_MINORS = {
+    8: "Karta bazada topilmadi",
+    9: "Yaroqsiz karta",
+    10: "Karta muddati tugagan",
+    11: "Karta bloklangan",
+    22: "Kirish rad etildi",
+    23: "Ruxsat berilmagan",
+    76: "Yuz tanilmadi (Begona shaxs)",
+    104: "Begona shaxs aniqlandi",
+    105: "Noma'lum yuz (ro'yxatda yo'q)",
+}
 
 
 def _device_base_url(ip: str, port: int = 80) -> str:
@@ -609,16 +624,21 @@ def fetch_logs_from_turnstile(
                 result["found"] += len(info_list)
                 new_logs_to_create = []
                 new_log_pic_urls = []
+                new_unknown_ids = []
 
                 for item in info_list:
                     emp_no_raw = item.get("employeeNoString") or item.get("employeeNo") or item.get("cardNo")
+                    card_raw = str(item.get("cardNo") or "").strip()
                     event_time_str = item.get("time")
                     item_name = str(item.get("name", "")).strip()
+                    pic_url = str(item.get("pictureURL") or "").strip()
+                    try:
+                        minor_code = int(item.get("minor") or 0)
+                    except (TypeError, ValueError):
+                        minor_code = 0
 
-                    if not emp_no_raw or not event_time_str:
+                    if not event_time_str:
                         continue
-
-                    emp_no = str(emp_no_raw).strip()
 
                     try:
                         event_dt = datetime.fromisoformat(event_time_str.replace("Z", "+00:00"))
@@ -626,6 +646,36 @@ def fetch_logs_from_turnstile(
                             event_dt = timezone.make_aware(event_dt)
                     except Exception:
                         continue
+
+                    # Agar noma'lum shaxs / tanilmagan yuz / ro'yxatda yo'q karta bo'lsa
+                    is_unknown_event = (minor_code in _HIKVISION_UNKNOWN_MINORS) or (
+                        not emp_no_raw and (pic_url or minor_code not in (0, 21, 24))
+                    )
+                    if is_unknown_event:
+                        from .telegram_service import record_and_notify_unknown_event
+                        reason_text = _HIKVISION_UNKNOWN_MINORS.get(
+                            minor_code, "Noma'lum shaxs (ro'yxatda yo'q)"
+                        )
+                        ev = record_and_notify_unknown_event(
+                            device=device,
+                            event_dt=event_dt,
+                            event_minor=minor_code,
+                            card_no=card_raw or str(emp_no_raw or ""),
+                            reason=reason_text,
+                            picture_url=pic_url,
+                            notify=False,
+                        )
+                        if ev is not None:
+                            new_unknown_ids.append(ev.id)
+                            result["saved"] += 1
+                        else:
+                            result["skipped"] += 1
+                        continue
+
+                    if not emp_no_raw:
+                        continue
+
+                    emp_no = str(emp_no_raw).strip()
 
                     # Xodimni topish yoki avto-yaratish
                     emp = emp_map.get(emp_no)
@@ -700,6 +750,13 @@ def fetch_logs_from_turnstile(
                             notify_access_logs_async(created_logs, enforce_recency=True, picture_urls=pic_map)
                         except Exception as tg_exc:
                             logger.debug("Telegram notify xatosi: %s", tg_exc)
+
+                if new_unknown_ids and should_send_tg:
+                    try:
+                        from .telegram_service import notify_unknown_events_async
+                        notify_unknown_events_async(new_unknown_ids, enforce_recency=True)
+                    except Exception as tg_u_exc:
+                        logger.debug("Unknown Telegram notify xatosi: %s", tg_u_exc)
 
                 status_str = str(acs_data.get("responseStatusStrg", "")).upper()
                 if status_str in ("OK", "NO MATCH") or (status_str != "MORE" and len(info_list) < batch_size):
@@ -1153,3 +1210,201 @@ def start_background_auto_sync(interval_seconds: int = 60):
         name="TurnstileAutoSyncThread",
     )
     _auto_sync_thread.start()
+
+
+# ╔═══════════════════════════════════════════════════════════╗
+# ║      IKKI TOMONLAMA SINXRONIZATSIYA (PUSH / DELETE)        ║
+# ╚═══════════════════════════════════════════════════════════╝
+
+def push_employee_to_device(device: TurnstileDevice, employee: Employee) -> Dict:
+    """
+    Xodim ma'lumotlari, karta raqami va yuz rasmini bitta Hikvision turniketiga yuboradi (yoki yangilaydi).
+    """
+    base = _device_base_url(device.ip_address, device.port)
+    emp_no = str(employee.tab_number).strip()
+    result = {
+        "ok": False,
+        "device": device.name,
+        "ip": device.ip_address,
+        "user_synced": False,
+        "card_synced": False,
+        "face_synced": False,
+        "error": "",
+    }
+    if not emp_no:
+        result["error"] = "Tabel raqami bo'sh"
+        return result
+
+    user_payload = {
+        "UserInfo": {
+            "employeeNo": emp_no,
+            "name": (employee.full_name or emp_no)[:32],
+            "userType": "normal",
+            "Valid": {
+                "enable": bool(employee.is_active),
+                "beginTime": "2024-01-01T00:00:00",
+                "endTime": "2037-12-31T23:59:59",
+            },
+            "doorRight": "1",
+            "RightPlan": [{"doorNo": 1, "planTemplateNo": "1"}],
+        }
+    }
+
+    try:
+        res = _isapi_request(
+            "POST",
+            f"{base}/ISAPI/AccessControl/UserInfo/Record?format=json",
+            device.username,
+            device.password,
+            json=user_payload,
+            timeout=10,
+        )
+        # Agar xodim terminalda mavjud bo'lsa, Modify orqali yangilaymiz
+        if res.status_code not in (200, 201) or (
+            "employeeNoAlreadyExist" in (res.text or "")
+        ):
+            mod_res = _isapi_request(
+                "PUT",
+                f"{base}/ISAPI/AccessControl/UserInfo/Modify?format=json",
+                device.username,
+                device.password,
+                json=user_payload,
+                timeout=10,
+            )
+            if mod_res.status_code in (200, 201):
+                result["user_synced"] = True
+            elif res.status_code in (200, 201):
+                result["user_synced"] = True
+            else:
+                result["error"] = (
+                    _format_401_message(mod_res)
+                    if mod_res.status_code == 401
+                    else f"UserInfo xatosi ({mod_res.status_code}): {(mod_res.text or '')[:160]}"
+                )
+                return result
+        else:
+            result["user_synced"] = True
+
+        # Karta raqami raqamli bo'lsa CardInfo orqali biriktiramiz
+        card_uid = str(employee.card_uid or "").strip()
+        if card_uid and not card_uid.upper().startswith("CARD_") and card_uid.isdigit():
+            card_payload = {
+                "CardInfo": {
+                    "employeeNo": emp_no,
+                    "cardNo": card_uid,
+                    "cardType": "normalCard",
+                }
+            }
+            try:
+                c_res = _isapi_request(
+                    "POST",
+                    f"{base}/ISAPI/AccessControl/CardInfo/Record?format=json",
+                    device.username,
+                    device.password,
+                    json=card_payload,
+                    timeout=8,
+                )
+                if c_res.status_code in (200, 201) or "cardNoAlreadyExist" in (c_res.text or ""):
+                    result["card_synced"] = True
+            except Exception as card_exc:
+                logger.debug("CardInfo push e'tiborsiz (%s): %s", device.name, card_exc)
+
+        # Yuz rasmi mavjud bo'lsa FDLib/FaceDataRecord orqali yuklaymiz
+        if employee.photo:
+            try:
+                photo_path = employee.photo.path
+                if photo_path and os.path.isfile(photo_path):
+                    with open(photo_path, "rb") as img_f:
+                        img_bytes = img_f.read()
+                    fd_meta = json.dumps({
+                        "faceLibType": "blackFD",
+                        "FDID": "1",
+                        "FPID": emp_no,
+                    })
+                    files = {
+                        "FaceDataRecord": (None, fd_meta, "application/json"),
+                        "FaceImage": ("face.jpg", img_bytes, "image/jpeg"),
+                    }
+                    f_res = _isapi_request(
+                        "POST",
+                        f"{base}/ISAPI/Intelligent/FDLib/FaceDataRecord?format=json",
+                        device.username,
+                        device.password,
+                        files=files,
+                        timeout=15,
+                    )
+                    if f_res.status_code in (200, 201):
+                        result["face_synced"] = True
+            except Exception as face_exc:
+                logger.debug("FaceDataRecord push xatosi (%s): %s", device.name, face_exc)
+
+        result["ok"] = result["user_synced"]
+        return result
+    except Exception as exc:
+        result["error"] = str(exc)
+        return result
+
+
+def delete_employee_from_device(device: TurnstileDevice, employee_no: str) -> Dict:
+    """Xodimni bitta Hikvision turniket xotirasidan o'chiradi."""
+    base = _device_base_url(device.ip_address, device.port)
+    emp_no = str(employee_no or "").strip()
+    if not emp_no:
+        return {"ok": False, "device": device.name, "ip": device.ip_address, "error": "Tabel raqami bo'sh"}
+
+    payload = {
+        "UserInfoDetail": {
+            "mode": "byEmployeeNo",
+            "EmployeeNoList": [{"employeeNo": emp_no}],
+        }
+    }
+    try:
+        res = _isapi_request(
+            "PUT",
+            f"{base}/ISAPI/AccessControl/UserInfoDetail/Delete?format=json",
+            device.username,
+            device.password,
+            json=payload,
+            timeout=10,
+        )
+        ok = res.status_code in (200, 204)
+        err = "" if ok else (
+            _format_401_message(res)
+            if res.status_code == 401
+            else f"O'chirish xatosi ({res.status_code}): {(res.text or '')[:160]}"
+        )
+        return {"ok": ok, "device": device.name, "ip": device.ip_address, "error": err}
+    except Exception as exc:
+        return {"ok": False, "device": device.name, "ip": device.ip_address, "error": str(exc)}
+
+
+def push_employee_to_all_turnstiles(employee: Employee) -> Dict:
+    """Xodimni barcha faol turniketlarga yuboradi."""
+    devices = list(TurnstileDevice.objects.filter(is_active=True))
+    details = []
+    success = 0
+    failed = 0
+    for dev in devices:
+        res = push_employee_to_device(dev, employee)
+        details.append(res)
+        if res.get("ok"):
+            success += 1
+        else:
+            failed += 1
+    return {"total": len(devices), "success": success, "failed": failed, "details": details}
+
+
+def delete_employee_from_all_turnstiles(employee_no: str) -> Dict:
+    """Xodimni barcha faol turniketlardan o'chiradi."""
+    devices = list(TurnstileDevice.objects.filter(is_active=True))
+    details = []
+    success = 0
+    failed = 0
+    for dev in devices:
+        res = delete_employee_from_device(dev, employee_no)
+        details.append(res)
+        if res.get("ok"):
+            success += 1
+        else:
+            failed += 1
+    return {"total": len(devices), "success": success, "failed": failed, "details": details}

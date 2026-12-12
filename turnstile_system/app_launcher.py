@@ -180,25 +180,27 @@ def create_desktop_shortcut():
     if not desktop.exists():
         desktop = Path.home() / "Desktop"
     if desktop.exists():
-        url_file = desktop / "Turniket Tizimi.url"
+        icon_file = INSTALL_DIR / "TurniketTizimi.exe"
+        url_file = desktop / "Smart Control.url"
         url_file.write_text(
-            f"[InternetShortcut]\nURL=http://127.0.0.1:{PORT}/\nIconIndex=0\n",
+            f"[InternetShortcut]\nURL=http://127.0.0.1:{PORT}/\nIconFile={icon_file}\nIconIndex=0\n",
             encoding="utf-8",
         )
 
 
 def _remove_desktop_shortcut():
-    """Ish stolidagi Turniket Tizimi yorlig'ini o'chiradi."""
+    """Ish stolidagi Smart Control / Turniket Tizimi yorliqlarini o'chiradi."""
     for desktop in (
         Path(os.environ.get("PUBLIC", r"C:\Users\Public")) / "Desktop",
         Path.home() / "Desktop",
     ):
-        try:
-            url_file = desktop / "Turniket Tizimi.url"
-            if url_file.exists():
-                url_file.unlink()
-        except Exception:
-            pass
+        for fname in ("Smart Control.url", "Turniket Tizimi.url"):
+            try:
+                url_file = desktop / fname
+                if url_file.exists():
+                    url_file.unlink()
+            except Exception:
+                pass
 
 
 _UNINSTALL_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\TurniketTizimi"
@@ -211,7 +213,7 @@ def _register_windows_uninstaller(target_exe: Path) -> Optional[str]:
             with winreg.CreateKeyEx(hive, _UNINSTALL_REG_PATH, 0, winreg.KEY_SET_VALUE) as key:
                 winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "Smart Control (Turniket Tizimi)")
                 winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "Aziz B")
-                winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, "1.0")
+                winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, "2.0")
                 winreg.SetValueEx(key, "InstallLocation", 0, winreg.REG_SZ, str(INSTALL_DIR))
                 winreg.SetValueEx(key, "UninstallString", 0, winreg.REG_SZ, f'"{target_exe}" --uninstall')
                 winreg.SetValueEx(key, "DisplayIcon", 0, winreg.REG_SZ, str(target_exe))
@@ -655,60 +657,201 @@ def _perform_install_steps(logger: logging.Logger, report: Callable[[int, str], 
 
 
 def _run_install_gui(logger: logging.Logger):
-    """Foydalanuvchiga har bir bosqich va xatoni jonli ko'rsatuvchi Tkinter oynasi."""
+    """Foydalanuvchiga zamonaviy Smart Control o'rnatish ustasi (6 bosqichli indikator + progress bar) oynasini ko'rsatadi."""
     import tkinter as tk
-    from tkinter import ttk, scrolledtext
+    from tkinter import scrolledtext
 
     root = tk.Tk()
-    root.title("Smart Control — O'rnatish (Aziz B)")
-    root.geometry("600x450")
+    root.title("Smart Control v2.0 — O'rnatish ustasi (Aziz B)")
+    win_w, win_h = 640, 560
+    root.configure(bg="#f1f5f9")
     root.resizable(False, False)
 
-    # Ekranga markazlashtirish
+    ico_path = BUNDLE_DIR / "core" / "static" / "core" / "img" / "smart_control.ico"
+    if ico_path.exists():
+        try:
+            root.iconbitmap(str(ico_path))
+        except Exception:
+            pass
+
     root.update_idletasks()
-    x = (root.winfo_screenwidth() - 600) // 2
-    y = (root.winfo_screenheight() - 450) // 2
-    root.geometry(f"600x450+{x}+{y}")
+    x = max(0, (root.winfo_screenwidth() - win_w) // 2)
+    y = max(0, (root.winfo_screenheight() - win_h) // 2)
+    root.geometry(f"{win_w}x{win_h}+{x}+{y}")
+
+    # Yuqori brend banneri (#0f172a)
+    banner = tk.Frame(root, bg="#0f172a", height=96)
+    banner.pack(fill="x")
+    banner.pack_propagate(False)
+
+    banner_inner = tk.Frame(banner, bg="#0f172a")
+    banner_inner.pack(fill="both", expand=True, padx=20, pady=14)
+
+    logo_img_ref = None
+    png64_path = BUNDLE_DIR / "core" / "static" / "core" / "img" / "smart_control_logo_64.png"
+    if png64_path.exists():
+        try:
+            logo_img_ref = tk.PhotoImage(file=str(png64_path))
+        except Exception:
+            logo_img_ref = None
+
+    if logo_img_ref is not None:
+        logo_lbl = tk.Label(banner_inner, image=logo_img_ref, bg="#0f172a", bd=0)
+        logo_lbl.image = logo_img_ref
+        logo_lbl.pack(side="left", padx=(0, 14))
+    else:
+        badge_lbl = tk.Label(
+            banner_inner,
+            text="SC",
+            font=("Segoe UI", 16, "bold"),
+            bg="#2563eb",
+            fg="#ffffff",
+            width=3,
+            height=1,
+            pady=6,
+        )
+        badge_lbl.pack(side="left", padx=(0, 14))
+
+    title_col = tk.Frame(banner_inner, bg="#0f172a")
+    title_col.pack(side="left", fill="both", expand=True)
 
     header = tk.Label(
-        root,
-        text="Smart Control o'rnatilmoqda...",
-        font=("Segoe UI", 13, "bold"),
-        fg="#0f172a",
-        pady=6,
+        title_col,
+        text="Smart Control v2.0 o'rnatilmoqda...",
+        font=("Segoe UI", 14, "bold"),
+        fg="#ffffff",
+        bg="#0f172a",
+        anchor="w",
     )
-    header.pack(fill="x", padx=16, pady=(6, 0))
+    header.pack(fill="x")
+    tk.Label(
+        title_col,
+        text="Aqlli Davomat va Kirish-Chiqish Nazorat Tizimi",
+        font=("Segoe UI", 9),
+        fg="#94a3b8",
+        bg="#0f172a",
+        anchor="w",
+    ).pack(fill="x")
+    tk.Label(
+        title_col,
+        text="Aziz B  •  Telegram: @Aziz_555  •  Tel: +998 94 002 14 44",
+        font=("Segoe UI", 8.5, "bold"),
+        fg="#38bdf8",
+        bg="#0f172a",
+        anchor="w",
+    ).pack(fill="x", pady=(2, 0))
 
-    pub_lbl = tk.Label(
-        root,
-        text="Aziz B  |  Telegram: @Aziz_555  |  Tel: +998 94 002 14 44",
-        font=("Segoe UI", 9, "bold"),
-        fg="#2563eb",
-    )
-    pub_lbl.pack(fill="x", padx=16, pady=(0, 6))
+    # Asosiy kontent
+    body = tk.Frame(root, bg="#f1f5f9")
+    body.pack(fill="both", expand=True, padx=20, pady=14)
 
+    status_row = tk.Frame(body, bg="#f1f5f9")
+    status_row.pack(fill="x", pady=(0, 6))
     status_var = tk.StringVar(value="Tayyorlanmoqda...")
-    status_lbl = tk.Label(root, textvariable=status_var, font=("Segoe UI", 10), fg="#334155", anchor="w")
-    status_lbl.pack(fill="x", padx=16)
+    pct_var = tk.StringVar(value="0%")
+    tk.Label(status_row, textvariable=status_var, font=("Segoe UI", 10, "bold"), fg="#1e293b", bg="#f1f5f9", anchor="w").pack(side="left", fill="x", expand=True)
+    pct_lbl = tk.Label(status_row, textvariable=pct_var, font=("Segoe UI", 11, "bold"), fg="#2563eb", bg="#f1f5f9")
+    pct_lbl.pack(side="right")
 
-    pbar = ttk.Progressbar(root, orient="horizontal", length=568, mode="determinate", maximum=100)
-    pbar.pack(padx=16, pady=8)
+    # Silliq Canvas progress bar
+    pbar_w = 598
+    pbar_canvas = tk.Canvas(body, width=pbar_w, height=14, bg="#f1f5f9", highlightthickness=0)
+    pbar_canvas.pack(fill="x", pady=(0, 12))
+    pbar_canvas.create_rectangle(0, 2, pbar_w, 12, fill="#cbd5e1", outline="")
+    pbar_fill = pbar_canvas.create_rectangle(0, 2, 0, 12, fill="#2563eb", outline="")
 
+    def set_progress(pct: int, color: Optional[str] = None):
+        clamped = max(0, min(100, int(pct)))
+        pct_var.set(f"{clamped}%")
+        fill_w = int((pbar_w * clamped) / 100)
+        pbar_canvas.coords(pbar_fill, 0, 2, fill_w, 12)
+        if color:
+            pbar_canvas.itemconfig(pbar_fill, fill=color)
+            pct_lbl.configure(fg=color)
+
+    # 6 bosqichli vizual karta
+    steps_card = tk.Frame(body, bg="#ffffff", highlightbackground="#e2e8f0", highlightthickness=1)
+    steps_card.pack(fill="x", pady=(0, 10))
+
+    step_titles = [
+        "1. Eski jarayonlar va 8008-portni tekshirish",
+        "2. Smart Control fayllarini joylash (C:\\TurniketTizimi)",
+        "3. Ma'lumotlar bazasi va migratsiyalarni sozlash",
+        "4. Windows avto-ishga tushish xizmatini ulash",
+        "5. Ish stoli yorlig'i va o'chirish menyusini sozlash",
+        "6. Serverni ishga tushirish (http://127.0.0.1:8008/)",
+    ]
+    step_widgets = []
+    for idx_s, s_title in enumerate(step_titles):
+        row_f = tk.Frame(steps_card, bg="#ffffff")
+        row_f.pack(fill="x", padx=14, pady=5)
+        icon_l = tk.Label(row_f, text="○", font=("Segoe UI", 10, "bold"), fg="#94a3b8", bg="#ffffff", width=3, anchor="w")
+        icon_l.pack(side="left")
+        text_l = tk.Label(row_f, text=s_title, font=("Segoe UI", 9.5), fg="#64748b", bg="#ffffff", anchor="w")
+        text_l.pack(side="left", fill="x", expand=True)
+        step_widgets.append((icon_l, text_l))
+
+    def update_step_visual(active_step: int, failed: bool = False):
+        for i, (ic_l, tx_l) in enumerate(step_widgets, start=1):
+            if failed and i == active_step:
+                ic_l.configure(text="✖", fg="#dc2626")
+                tx_l.configure(fg="#dc2626", font=("Segoe UI", 9.5, "bold"))
+            elif i < active_step or (active_step > 6):
+                ic_l.configure(text="✔", fg="#059669")
+                tx_l.configure(fg="#0f172a", font=("Segoe UI", 9.5))
+            elif i == active_step:
+                ic_l.configure(text="⏳", fg="#2563eb")
+                tx_l.configure(fg="#1d4ed8", font=("Segoe UI", 9.5, "bold"))
+            else:
+                ic_l.configure(text="○", fg="#94a3b8")
+                tx_l.configure(fg="#64748b", font=("Segoe UI", 9.5))
+
+    # Yig'iladigan (collapsible) batafsil jurnal
+    log_visible = {"open": False}
+    log_frame = tk.Frame(body, bg="#f1f5f9")
     log_box = scrolledtext.ScrolledText(
-        root, height=14, font=("Consolas", 9), state="disabled", bg="#f8fafc", fg="#0f172a"
+        log_frame, height=6, font=("Consolas", 8.5), state="disabled", bg="#0f172a", fg="#e2e8f0", bd=0
     )
-    log_box.pack(fill="both", expand=True, padx=16, pady=(4, 10))
+    log_box.pack(fill="both", expand=True)
 
-    btn_frame = tk.Frame(root)
-    btn_frame.pack(fill="x", padx=16, pady=(0, 12))
+    def toggle_logs():
+        if log_visible["open"]:
+            log_frame.pack_forget()
+            log_toggle_btn.configure(text="▼ Batafsil jurnalni ko'rsatish")
+            log_visible["open"] = False
+        else:
+            log_frame.pack(fill="both", expand=True, pady=(4, 4))
+            log_toggle_btn.configure(text="▲ Jurnalni yashirish")
+            log_visible["open"] = True
+
+    log_toggle_btn = tk.Button(
+        body,
+        text="▼ Batafsil jurnalni ko'rsatish",
+        font=("Segoe UI", 8.5),
+        fg="#475569",
+        bg="#f1f5f9",
+        bd=0,
+        cursor="hand2",
+        anchor="w",
+        command=toggle_logs,
+    )
+    log_toggle_btn.pack(fill="x")
+
+    # Pastki tugmalar
+    btn_frame = tk.Frame(root, bg="#f1f5f9")
+    btn_frame.pack(fill="x", padx=20, pady=(0, 14))
 
     open_btn = tk.Button(
         btn_frame,
-        text="Brauzerda ochish",
+        text="🌐 Brauzerda ochish",
         font=("Segoe UI", 10, "bold"),
-        bg="#2563eb",
+        bg="#059669",
         fg="#ffffff",
+        padx=14,
+        pady=5,
+        bd=0,
         state="disabled",
+        cursor="hand2",
         command=lambda: webbrowser.open(f"http://127.0.0.1:{PORT}/"),
     )
     open_btn.pack(side="left")
@@ -717,12 +860,18 @@ def _run_install_gui(logger: logging.Logger):
         btn_frame,
         text="Yopish",
         font=("Segoe UI", 10),
+        bg="#e2e8f0",
+        fg="#1e293b",
+        padx=14,
+        pady=5,
+        bd=0,
         state="disabled",
         command=root.destroy,
     )
     close_btn.pack(side="right")
 
     msg_queue: "queue.Queue[tuple]" = queue.Queue()
+    last_step_seen = {"num": 1}
 
     def append_log(text: str):
         log_box.configure(state="normal")
@@ -737,7 +886,7 @@ def _run_install_gui(logger: logging.Logger):
 
         try:
             _perform_install_steps(logger, report)
-            msg_queue.put(("done", True, f"O'rnatish muvaffaqiyatli yakunlandi!"))
+            msg_queue.put(("done", True, "O'rnatish muvaffaqiyatli yakunlandi!"))
         except Exception as exc:
             logger.exception("O'rnatishda xatolik: %s", exc)
             msg_queue.put(("done", False, str(exc)))
@@ -749,29 +898,45 @@ def _run_install_gui(logger: logging.Logger):
                 kind = item[0]
                 if kind == "progress":
                     _, pct, text = item
-                    pbar["value"] = pct
-                    if text.startswith("["):
-                        status_var.set(text)
+                    set_progress(pct)
+                    for step_idx in range(1, 7):
+                        if text.startswith(f"[{step_idx}/6]"):
+                            last_step_seen["num"] = step_idx
+                            update_step_visual(step_idx)
+                            status_var.set(text)
+                            break
+                    else:
+                        if text.startswith("[TAYYOR]"):
+                            last_step_seen["num"] = 7
+                            update_step_visual(7)
+                            status_var.set("Tayyor! Server ishga tushdi.")
                     append_log(text)
                 elif kind == "done":
                     _, ok, summary = item
                     close_btn.configure(state="normal")
                     if ok:
-                        header.configure(text="O'rnatish muvaffaqiyatli yakunlandi!", fg="#059669")
-                        status_var.set(f"Manzil: http://127.0.0.1:{PORT}/")
+                        set_progress(100, "#059669")
+                        update_step_visual(7)
+                        header.configure(text="Smart Control tayyor!", fg="#34d399")
+                        status_var.set(f"Muvaffaqiyatli o'rnatildi: http://127.0.0.1:{PORT}/")
                         open_btn.configure(state="normal")
                         webbrowser.open(f"http://127.0.0.1:{PORT}/")
                     else:
-                        header.configure(text="O'rnatishda xatolik yuz berdi!", fg="#dc2626")
-                        status_var.set("Xatolik tafsilotini pastdagi oynadan o'qing:")
+                        set_progress(max(10, int(pct_var.get().rstrip("%") or 10)), "#dc2626")
+                        update_step_visual(last_step_seen["num"], failed=True)
+                        header.configure(text="O'rnatishda xatolik yuz berdi!", fg="#f87171")
+                        status_var.set("Xatolik tafsilotini pastdagi jurnaldan ko'ring:")
                         append_log("\n[XATOLIK] " + summary)
+                        if not log_visible["open"]:
+                            toggle_logs()
                     return
         except queue.Empty:
             pass
-        root.after(120, poll)
+        root.after(100, poll)
 
+    update_step_visual(1)
     threading.Thread(target=worker, daemon=True).start()
-    root.after(120, poll)
+    root.after(100, poll)
     root.mainloop()
 
 

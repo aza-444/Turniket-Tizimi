@@ -821,6 +821,512 @@ class HikvisionMultiModelTests(TestCase):
         clear_device_auth_cooldown()
 
 
+class SmartControlV2FeaturesTests(TestCase):
+    """Smart Control v2.0 (1-7) yangi funksiyalar testi."""
+
+    def setUp(self):
+        self.client = Client()
+        self.admin_user = User.objects.create_superuser(
+            username="v2_admin", password="StrongPassword!1", email="v2@test.com"
+        )
+        UserProfile.objects.update_or_create(
+            user=self.admin_user,
+            defaults={"role": UserProfile.ROLE_ADMIN, "must_change_password": False},
+        )
+        self.dept = Department.objects.create(name="Ishlab chiqarish")
+        self.emp = Employee.objects.create(
+            tab_number="501",
+            full_name="Karimov Dilshod",
+            department=self.dept,
+            card_uid="88776655",
+            is_active=True,
+            salary_type="MONTHLY",
+            base_salary=6000000,
+            late_penalty_per_min=1000,
+            overtime_multiplier=1.5,
+        )
+
+    @patch("core.hikvision_service._isapi_request")
+    def test_hikvision_employee_push_and_delete(self, mock_isapi):
+        """1. Xodimni turniketga yuborish (ISAPI) va o'chirish."""
+        import requests
+        from core.hikvision_service import push_employee_to_all_turnstiles, delete_employee_from_all_turnstiles
+
+        ok_resp = requests.Response()
+        ok_resp.status_code = 200
+        ok_resp._content = b'{"statusCode": 1, "statusString": "OK"}'
+        mock_isapi.return_value = ok_resp
+
+        TurnstileDevice.objects.create(
+            name="Kirish 1", ip_address="192.168.1.10", port=80, username="admin", password="123", is_active=True
+        )
+        push_res = push_employee_to_all_turnstiles(self.emp)
+        self.assertEqual(push_res["success"], 1)
+        self.assertTrue(push_res["details"][0]["card_synced"])
+
+        self.client.force_login(self.admin_user)
+        resp = self.client.post(reverse("employee_push_turnstiles", kwargs={"pk": self.emp.id}))
+        self.assertEqual(resp.status_code, 302)
+
+        del_res = delete_employee_from_all_turnstiles("501")
+        self.assertEqual(del_res["success"], 1)
+
+    def test_dashboard_clickable_stat_lists(self):
+        """2. Dashboard kartochkalarini bosganda chiqadigan jonli xodim ro'yxatlari."""
+        now_local = timezone.localtime(timezone.now())
+        AccessLog.objects.create(employee=self.emp, action="KIRISH", timestamp=now_local)
+
+        self.client.force_login(self.admin_user)
+        res = self.client.get(reverse("dashboard"))
+        self.assertEqual(res.status_code, 200)
+        lists = json.loads(res.context["dashboard_lists_json"])
+        self.assertEqual(len(lists["all"]), 1)
+        self.assertEqual(len(lists["present"]), 1)
+        self.assertEqual(len(lists["inside"]), 1)
+        self.assertEqual(lists["present"][0]["tab_number"], "501")
+
+    def test_t13_timesheet_payroll_and_exports(self):
+        """3. Oylik T-13 buxgalteriya tabeli, maosh hisobi va Excel/PDF eksport."""
+        from core.attendance_calculator import build_monthly_timesheet_t13
+
+        d = date(2026, 11, 2)  # Dushanba
+        tz = timezone.get_current_timezone()
+        AccessLog.objects.create(
+            employee=self.emp,
+            action="KIRISH",
+            timestamp=timezone.make_aware(datetime.combine(d, time(9, 30)), tz),  # +30 min kechikish
+        )
+        AccessLog.objects.create(
+            employee=self.emp,
+            action="CHIQISH",
+            timestamp=timezone.make_aware(datetime.combine(d, time(18, 0)), tz),
+        )
+
+        data = build_monthly_timesheet_t13([self.emp], 2026, 11)
+        self.assertEqual(data["num_days"], 30)
+        row = data["rows"][0]
+        self.assertEqual(row["report"]["work_days"], 1)
+        self.assertEqual(row["payroll"]["total_late_minutes"], 30)
+        self.assertEqual(row["payroll"]["penalty_amount"], 30000)
+
+        self.client.force_login(self.admin_user)
+        self.assertEqual(self.client.get(reverse("timesheet_t13") + "?month=2026-11").status_code, 200)
+        xl = self.client.get(reverse("timesheet_t13_export_excel") + "?month=2026-11")
+        self.assertEqual(xl.status_code, 200)
+        self.assertIn("spreadsheetml", xl["Content-Type"])
+        pdf = self.client.get(reverse("timesheet_t13_export_pdf") + "?month=2026-11")
+        self.assertEqual(pdf.status_code, 200)
+        self.assertEqual(pdf["Content-Type"], "application/pdf")
+
+    def test_night_shift_and_rotating_2_2_schedule(self):
+        """4. Tungi smena (20:00-08:00) va 2/2 almashinuvchan jadval hisobi."""
+        from core.models import WorkSchedule
+        from core.attendance_calculator import calculate_employee_attendance_report
+
+        anchor = date(2026, 11, 1)
+        night_sch = WorkSchedule.objects.create(
+            name="Tungi 2/2",
+            work_start=time(20, 0),
+            work_end=time(8, 0),
+            lunch_start=time(1, 0),
+            lunch_end=time(2, 0),
+            is_night_shift=True,
+            shift_pattern="ROT_2_2",
+            pattern_anchor_date=anchor,
+        )
+        self.assertTrue(night_sch.is_working_day(date(2026, 11, 1)))
+        self.assertTrue(night_sch.is_working_day(date(2026, 11, 2)))
+        self.assertFalse(night_sch.is_working_day(date(2026, 11, 3)))
+        self.assertFalse(night_sch.is_working_day(date(2026, 11, 4)))
+        self.assertTrue(night_sch.is_working_day(date(2026, 11, 5)))
+        self.assertEqual(night_sch.total_work_hours, 11.0)
+
+        night_emp = Employee.objects.create(
+            tab_number="502", full_name="Tungi Xodim", schedule=night_sch, card_uid="502502"
+        )
+        tz = timezone.get_current_timezone()
+        AccessLog.objects.create(
+            employee=night_emp, action="KIRISH", timestamp=timezone.make_aware(datetime(2026, 11, 1, 20, 5), tz)
+        )
+        AccessLog.objects.create(
+            employee=night_emp, action="CHIQISH", timestamp=timezone.make_aware(datetime(2026, 11, 2, 8, 5), tz)
+        )
+        rep = calculate_employee_attendance_report(night_emp, date(2026, 11, 1), date(2026, 11, 4))
+        self.assertEqual(rep["work_days"], 1)
+        self.assertEqual(rep["late_days"], 0)
+        self.assertEqual(rep["total_hours"], "11:00")
+
+    def test_audit_log_recorded_and_list_view(self):
+        """5. Audit jurnali yozilishi va ko'rinishi."""
+        from core.models import AuditLog
+
+        self.client.force_login(self.admin_user)
+        res = self.client.post(
+            reverse("attendance_add", kwargs={"pk": self.emp.id}),
+            {"action": "KIRISH", "timestamp": "2026-11-05T09:05", "note": "Audit test", "redirect_date": "2026-11-05"},
+        )
+        self.assertEqual(res.status_code, 302)
+        self.assertTrue(AuditLog.objects.filter(model_name="AccessLog", action="CREATE").exists())
+
+        list_res = self.client.get(reverse("audit_log_list"))
+        self.assertEqual(list_res.status_code, 200)
+        self.assertContains(list_res, "v2_admin")
+
+    def test_license_trial_expiry_and_hwid_activation(self):
+        """6. 14 kunlik sinov muddati tugashi, HWID litsenziya yaratish va faollashtirish."""
+        import io
+        from django.core.management import call_command
+        from core.models import LicenseSettings
+        from core.license_service import get_machine_hwid, generate_license_key, get_current_license_status
+
+        lic = LicenseSettings.get_solo()
+        lic.installed_at = timezone.now() - timedelta(days=20)
+        lic.is_active = False
+        lic.save()
+
+        self.client.force_login(self.admin_user)
+        blocked_res = self.client.get(reverse("employee_list"))
+        self.assertRedirects(blocked_res, reverse("license_settings"))
+
+        out = io.StringIO()
+        call_command("generate_license", hwid=get_machine_hwid(), to="Test Zavod", stdout=out)
+        gen_key = out.getvalue().strip()
+        self.assertTrue(gen_key.startswith("SC1."))
+
+        act_res = self.client.post(reverse("license_settings"), {"license_key": gen_key})
+        self.assertEqual(act_res.status_code, 302)
+        self.assertEqual(get_current_license_status()["mode"], "LICENSED")
+        self.assertEqual(self.client.get(reverse("employee_list")).status_code, 200)
+
+    @patch("core.update_service.requests.get")
+    def test_system_update_checker_mock(self, mock_get):
+        """7. Avto-yangilanish tekshiruvi GitHub Releases mock bilan."""
+        import requests
+        from core.update_service import check_for_updates
+
+        r = requests.Response()
+        r.status_code = 200
+        r._content = json.dumps({
+            "tag_name": "v2.5.0",
+            "name": "Smart Control v2.5.0",
+            "body": "Yangi imkoniyatlar",
+            "html_url": "https://github.com/aza-444/Turniket-Tizimi/releases/tag/v2.5.0",
+            "published_at": "2026-12-12T10:00:00Z",
+            "assets": [{"name": "TurniketTizimi_Setup.exe", "size": 26214400, "browser_download_url": "https://example.com/setup.exe"}],
+        }).encode("utf-8")
+        mock_get.return_value = r
+
+        info = check_for_updates()
+        self.assertTrue(info["ok"])
+        self.assertTrue(info["has_update"])
+        self.assertEqual(info["latest_version"], "2.5.0")
+
+        self.client.force_login(self.admin_user)
+        res = self.client.post(reverse("system_update"))
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "v2.5.0")
+
+    def test_report_variants_daily_matrix_discipline_and_exports(self):
+        """Hisobotning 4 ta varianti (summary, daily_detail, daily_matrix, late_absent) + Excel/PDF."""
+        tz = timezone.get_current_timezone()
+        d1 = date(2026, 11, 2)  # Du - vaqtida kelgan
+        d2 = date(2026, 11, 3)  # Se - kechikkan (+25 daqiqa)
+        AccessLog.objects.create(
+            employee=self.emp, action="KIRISH", timestamp=timezone.make_aware(datetime.combine(d1, time(8, 55, 10)), tz)
+        )
+        AccessLog.objects.create(
+            employee=self.emp, action="CHIQISH", timestamp=timezone.make_aware(datetime.combine(d1, time(18, 4, 20)), tz)
+        )
+        AccessLog.objects.create(
+            employee=self.emp, action="KIRISH", timestamp=timezone.make_aware(datetime.combine(d2, time(9, 25, 30)), tz)
+        )
+        AccessLog.objects.create(
+            employee=self.emp, action="CHIQISH", timestamp=timezone.make_aware(datetime.combine(d2, time(18, 10, 40)), tz)
+        )
+
+        self.client.force_login(self.admin_user)
+        base_qs = "?start_date=2026-11-02&end_date=2026-11-04"
+
+        # 1. Summary
+        r_sum = self.client.get(reverse("reports") + base_qs + "&report_type=summary")
+        self.assertEqual(r_sum.status_code, 200)
+
+        # 2. Kunlik kirish-chiqish (exact HH:MM:SS)
+        r_daily = self.client.get(reverse("reports") + base_qs + "&report_type=daily_detail")
+        self.assertEqual(r_daily.status_code, 200)
+        self.assertContains(r_daily, "08:55:10")
+        self.assertContains(r_daily, "18:04:20")
+        self.assertContains(r_daily, "09:25:30")
+        self.assertContains(r_daily, "18:10:40")
+
+        # 3. Kunlik matritsa (HH:MM)
+        r_matrix = self.client.get(reverse("reports") + base_qs + "&report_type=daily_matrix")
+        self.assertEqual(r_matrix.status_code, 200)
+        self.assertContains(r_matrix, "08:55")
+        self.assertContains(r_matrix, "18:04")
+
+        # 4. Intizom (faqat kechikish/kelmagan)
+        r_disc = self.client.get(reverse("reports") + base_qs + "&report_type=late_absent")
+        self.assertEqual(r_disc.status_code, 200)
+        self.assertContains(r_disc, "09:25:30")
+        self.assertNotContains(r_disc, "08:55:10")
+
+        # Excel & PDF exports for new variants
+        for rt in ("summary", "daily_detail", "daily_matrix", "late_absent"):
+            xl = self.client.get(reverse("reports_export_excel") + base_qs + f"&report_type={rt}")
+            self.assertEqual(xl.status_code, 200)
+            self.assertIn("spreadsheetml", xl["Content-Type"])
+            pdf = self.client.get(reverse("reports_export_pdf") + base_qs + f"&report_type={rt}")
+            self.assertEqual(pdf.status_code, 200)
+            self.assertEqual(pdf["Content-Type"], "application/pdf")
+
+    def test_alfa_savdo_removed_and_russian_translations(self):
+        """Alfa Savdo olib tashlanganligi hamda barcha sahifalar RU tilida to'liq tarjima qilinishi."""
+        from core.forms import OrganizationSettingsForm
+
+        form = OrganizationSettingsForm()
+        self.assertEqual(form.fields["company_name"].widget.attrs.get("placeholder"), "Smart Control")
+
+        tz = timezone.get_current_timezone()
+        AccessLog.objects.create(
+            employee=self.emp, action="KIRISH", timestamp=timezone.make_aware(datetime.combine(timezone.localdate(), time(9, 0)), tz)
+        )
+
+        self.client.force_login(self.admin_user)
+        self.client.get(reverse("set_language") + "?lang=ru")
+
+        r_org = self.client.get(reverse("organization_settings"))
+        self.assertNotContains(r_org, "Alfa Savdo")
+        self.assertContains(r_org, "Данные организации")
+
+        r_hol = self.client.get(reverse("holidays_leaves"))
+        self.assertContains(r_hol, "Добавить праздник")
+        self.assertContains(r_hol, "Список отпусков и больничных")
+
+        r_emp = self.client.get(reverse("employee_detail", kwargs={"pk": self.emp.id}))
+        self.assertContains(r_emp, "Обновить фото")
+        self.assertContains(r_emp, "Посещаемость за 30 дней")
+
+        r_t13 = self.client.get(reverse("timesheet_t13"))
+        self.assertContains(r_t13, "Ежемесячный бухгалтерский табель Т-13")
+        self.assertContains(r_t13, "ИТОГО")
+
+        r_lic = self.client.get(reverse("license_settings"))
+        self.assertContains(r_lic, "Статус лицензии")
+
+    @patch("core.hikvision_service.fetch_event_photo_from_device", return_value=b"\xff\xd8\xff\xe0MOCKJPG\xff\xd9")
+    @patch("core.telegram_service._telegram_api_request", return_value=(True, {"ok": True}, ""))
+    @patch("core.hikvision_service._session_isapi_call")
+    def test_unknown_person_detection_and_telegram_alert(self, mock_isapi, mock_tg, mock_photo):
+        """Turniketdan bazada yo'q noma'lum shaxs o'tganda rasm bilan Telegramga yuborilishi."""
+        import requests
+        from core.models import TelegramBotSettings, UnknownAccessEvent
+        from core.hikvision_service import fetch_logs_from_turnstile
+        from core.telegram_service import _dispatch_unknown_events_sync
+
+        tg = TelegramBotSettings.get_solo()
+        tg.is_enabled = True
+        tg.bot_token = "123456:UNKNOWNTEST"
+        tg.chat_ids = "-100111222333"
+        tg.notify_unknown_persons = True
+        tg.send_photo = True
+        tg.save()
+
+        dev = TurnstileDevice.objects.create(
+            name="Kirish 1", ip_address="192.168.1.10", port=80, username="admin", password="123"
+        )
+        now_dt = timezone.localtime(timezone.now())
+        resp = requests.Response()
+        resp.status_code = 200
+        resp._content = json.dumps({
+            "AcsEvent": {
+                "responseStatusStrg": "OK",
+                "InfoList": [
+                    {
+                        "time": now_dt.isoformat(timespec="seconds"),
+                        "minor": 76,
+                        "cardNo": "",
+                        "pictureURL": "/ISAPI/Streaming/channels/1/picture?snapShotImageID=999",
+                    }
+                ],
+            }
+        }).encode("utf-8")
+        mock_isapi.return_value = resp
+
+        emp_before = Employee.objects.count()
+        res = fetch_logs_from_turnstile(dev, start_override=now_dt - timedelta(minutes=1), end_override=now_dt + timedelta(minutes=1))
+        self.assertEqual(res["saved"], 1)
+        self.assertEqual(Employee.objects.count(), emp_before)  # begona shaxs xodim sifatida qo'shilmaydi
+        ev = UnknownAccessEvent.objects.first()
+        self.assertIsNotNone(ev)
+        self.assertEqual(ev.event_minor, 76)
+
+        _dispatch_unknown_events_sync([ev.id], enforce_recency=False)
+        ev.refresh_from_db()
+        self.assertTrue(ev.notified_telegram)
+        mock_tg.assert_called()
+        self.assertEqual(mock_tg.call_args[0][1], "sendPhoto")
+
+        # Turniket Monitor orqali topilmagan karta skanerlanganda ham yoziladi
+        self.client.force_login(self.admin_user)
+        scan_r = self.client.post(
+            reverse("scan_card"),
+            data=json.dumps({"card_uid": "UNKNOWN999"}),
+            content_type="application/json",
+        )
+        self.assertEqual(scan_r.status_code, 200)
+        self.assertTrue(UnknownAccessEvent.objects.filter(card_no="UNKNOWN999").exists())
+
+    def test_t13_upgrade_halves_totals_and_inline_salary(self):
+        """T-13 yarim oylik (1-15/16-31), JAMI qatori va modal orqali maoshni tezkor tahrirlash."""
+        from core.attendance_calculator import build_monthly_timesheet_t13
+
+        tz = timezone.get_current_timezone()
+        d1 = date(2026, 11, 2)   # 1-15
+        d2 = date(2026, 11, 18)  # 16-31
+        for d in (d1, d2):
+            AccessLog.objects.create(employee=self.emp, action="KIRISH", timestamp=timezone.make_aware(datetime.combine(d, time(9, 0)), tz))
+            AccessLog.objects.create(employee=self.emp, action="CHIQISH", timestamp=timezone.make_aware(datetime.combine(d, time(18, 0)), tz))
+
+        data = build_monthly_timesheet_t13([self.emp], 2026, 11, lang="uz")
+        row = data["rows"][0]
+        self.assertEqual(row["half1_days"], 1)
+        self.assertEqual(row["half2_days"], 1)
+        self.assertEqual(data["totals"]["work_days"], 2)
+
+        self.client.force_login(self.admin_user)
+        upd = self.client.post(
+            reverse("timesheet_t13_update_salary", kwargs={"pk": self.emp.id}),
+            {
+                "salary_type": "HOURLY",
+                "base_salary": "50000",
+                "late_penalty_per_min": "500",
+                "overtime_multiplier": "2.0",
+                "month": "2026-11",
+            },
+        )
+        self.assertEqual(upd.status_code, 302)
+        self.emp.refresh_from_db()
+        self.assertEqual(self.emp.salary_type, "HOURLY")
+        self.assertEqual(int(self.emp.base_salary), 50000)
+
+        xl = self.client.get(reverse("timesheet_t13_export_excel") + "?month=2026-11")
+        self.assertEqual(xl.status_code, 200)
+        pdf = self.client.get(reverse("timesheet_t13_export_pdf") + "?month=2026-11")
+        self.assertEqual(pdf.status_code, 200)
+
+    def test_standalone_license_keygen_script(self):
+        """Tashqi license_keygen.py generatori yaratgan kalit tizim tomonidan qabul qilinishi."""
+        import importlib.util
+        from pathlib import Path
+        from core.license_service import get_machine_hwid, verify_license_key
+
+        keygen_path = Path(__file__).resolve().parent.parent.parent / "license_keygen.py"
+        spec = importlib.util.spec_from_file_location("license_keygen", str(keygen_path))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        hwid = get_machine_hwid()
+        key = mod.generate_license_key(hwid=hwid, licensed_to="Smart Client", expires_at="2099-12-31", max_employees=250)
+        ok, payload, msg = verify_license_key(key, hwid)
+        self.assertTrue(ok, msg)
+        self.assertEqual(payload["to"], "Smart Client")
+        self.assertEqual(payload["max_emp"], 250)
+
+    def test_logo_assets_and_rendering(self):
+        """Smart Control PNG/ICO logo fayllari mavjudligi va shablonda chiqishi."""
+        from pathlib import Path
+        img_dir = Path(__file__).resolve().parent / "static" / "core" / "img"
+        self.assertTrue((img_dir / "smart_control_logo.png").is_file())
+        self.assertTrue((img_dir / "smart_control_logo_64.png").is_file())
+        self.assertTrue((img_dir / "smart_control.ico").is_file())
+
+        self.client.force_login(self.admin_user)
+        dash = self.client.get(reverse("dashboard"))
+        self.assertContains(dash, "smart_control_logo.png")
+        self.client.logout()
+        login_res = self.client.get(reverse("login"))
+        self.assertContains(login_res, "smart_control_logo.png")
+
+    def test_large_daily_pdf_export_cap(self):
+        """2500 dan ortiq qatorda kunlik PDF eksporti qotmasdan cheklangan holda qaytishi."""
+        from core.export_import_service import export_daily_detail_report_pdf
+
+        sample_rows = [
+            {
+                "date": date(2026, 11, 2),
+                "weekday_short": "Du",
+                "employee": self.emp,
+                "first_entry": "09:00:00",
+                "last_exit": "18:00:00",
+                "late_minutes": 0,
+                "worked_short_str": "8:00",
+                "status_label": "Kelgan",
+            }
+            for _ in range(2600)
+        ]
+        pdf_res = export_daily_detail_report_pdf(sample_rows, date(2026, 1, 1), date(2026, 12, 12))
+        self.assertEqual(pdf_res.status_code, 200)
+        self.assertEqual(pdf_res["Content-Type"], "application/pdf")
+
+    def test_app_launcher_imports_cleanly(self):
+        """app_launcher.py sintaksisi va asosiy funksiyalari xatosiz yuklanishi."""
+        import importlib.util
+        from pathlib import Path
+
+        launcher_path = Path(__file__).resolve().parent.parent / "app_launcher.py"
+        spec = importlib.util.spec_from_file_location("app_launcher_qa", str(launcher_path))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertTrue(callable(mod._run_install_gui))
+        self.assertTrue(callable(mod.create_desktop_shortcut))
+
+    def test_license_clock_rollback_protection(self):
+        """Soatni orqaga burishga qarshi himoya (last_seen_at va oxirgi turniket logi bilan solishtirish)."""
+        from core.models import LicenseSettings
+        from core.license_service import (
+            get_machine_hwid,
+            generate_license_key,
+            activate_license_key,
+            get_current_license_status,
+        )
+
+        hwid = get_machine_hwid()
+        future_exp = (timezone.localdate() + timedelta(days=3)).isoformat()
+        key = generate_license_key(hwid=hwid, licensed_to="AntiRollback", expires_at=future_exp)
+        ok, msg, _ = activate_license_key(key)
+        self.assertTrue(ok, msg)
+
+        # 1. Turniketdan kelgan log sanasi litsenziya muddatidan keyingi sana bo'lsa (soat orqaga burilgan holat)
+        AccessLog.objects.create(
+            employee=self.emp,
+            action="KIRISH",
+            timestamp=timezone.now() + timedelta(days=10),
+        )
+        st_log = get_current_license_status()
+        self.assertFalse(st_log["valid"])
+        self.assertEqual(st_log["mode"], "INVALID")
+        self.assertIn("Turniket oxirgi log sanasi", st_log["error"])
+
+        # 2. Kompyuter sanasi oldingi qayd etilgan last_seen_at dan >24 soat orqada bo'lsa
+        AccessLog.objects.all().delete()
+        lic = LicenseSettings.get_solo()
+        lic.last_seen_at = timezone.now() + timedelta(days=5)
+        lic.save(update_fields=["last_seen_at"])
+
+        st_tamper = get_current_license_status()
+        self.assertFalse(st_tamper["valid"])
+        self.assertEqual(st_tamper["mode"], "CLOCK_TAMPERED")
+
+        self.client.force_login(self.admin_user)
+        resp = self.client.get(reverse("employee_list"))
+        self.assertRedirects(resp, reverse("license_settings"))
+
+
+
+
+
+
 
 
 

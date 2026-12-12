@@ -52,10 +52,15 @@
             <p class="text-muted mb-0">{{ t.reports_subtitle }}</p>
         </div>
         <div class="d-flex flex-wrap gap-2">
-            <a href="{% url 'reports_export_excel' %}?q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}" class="btn btn-success shadow-sm">
+            {% if request.user.is_superuser or request.user.profile.is_hr %}
+            <a href="{% url 'timesheet_t13' %}" class="btn btn-primary shadow-sm">
+                <i class="fa-solid fa-table-cells me-1"></i>{{ t.timesheet_t13 }}
+            </a>
+            {% endif %}
+            <a href="{% url 'reports_export_excel' %}?report_type={{ report_type }}&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}" class="btn btn-success shadow-sm">
                 <i class="fa-solid fa-file-excel me-1"></i>{{ t.export_excel }}
             </a>
-            <a href="{% url 'reports_export_pdf' %}?q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}" class="btn btn-danger shadow-sm">
+            <a href="{% url 'reports_export_pdf' %}?report_type={{ report_type }}&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}" class="btn btn-danger shadow-sm">
                 <i class="fa-solid fa-file-pdf me-1"></i>{{ t.export_pdf }}
             </a>
             <button type="button" onclick="window.print()" class="btn btn-outline-secondary shadow-sm">
@@ -64,12 +69,48 @@
         </div>
     </div>
 
+    <!-- Hisobot variantlari (Tablar) -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 no-print">
+        <ul class="nav nav-pills bg-white p-1 rounded-3 shadow-sm border gap-1">
+            <li class="nav-item">
+                <a class="nav-link {% if report_type == 'summary' %}active fw-semibold{% else %}text-dark{% endif %}" href="?report_type=summary&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}">
+                    <i class="fa-solid fa-chart-pie me-1"></i> {{ t.report_variant_summary|default:"Umumiy xulosa" }}
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link {% if report_type == 'daily_detail' %}active fw-semibold{% else %}text-dark{% endif %}" href="?report_type=daily_detail&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}">
+                    <i class="fa-solid fa-calendar-day me-1"></i> {{ t.report_variant_daily|default:"Kunlik kirish-chiqish" }}
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link {% if report_type == 'daily_matrix' %}active fw-semibold{% else %}text-dark{% endif %}" href="?report_type=daily_matrix&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}">
+                    <i class="fa-solid fa-table-columns me-1"></i> {{ t.report_variant_matrix|default:"Kunlik matritsa" }}
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link {% if report_type == 'late_absent' %}active fw-semibold{% else %}text-dark{% endif %}" href="?report_type=late_absent&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}">
+                    <i class="fa-solid fa-triangle-exclamation me-1"></i> {{ t.report_variant_discipline|default:"Intizom (Kechikish/Kelmagan)" }}
+                </a>
+            </li>
+        </ul>
+
+        <!-- Tezkor davr tugmalari -->
+        <div class="btn-group btn-group-sm shadow-sm" role="group">
+            <button type="button" class="btn btn-outline-secondary bg-white" onclick="applyDatePreset('today')">{{ t.preset_today }}</button>
+            <button type="button" class="btn btn-outline-secondary bg-white" onclick="applyDatePreset('yesterday')">{{ t.preset_yesterday }}</button>
+            <button type="button" class="btn btn-outline-secondary bg-white" onclick="applyDatePreset('week')">{{ t.preset_week }}</button>
+            <button type="button" class="btn btn-outline-secondary bg-white" onclick="applyDatePreset('month')">{{ t.preset_month }}</button>
+            <button type="button" class="btn btn-outline-secondary bg-white" onclick="applyDatePreset('prev_month')">{{ t.preset_prev_month }}</button>
+        </div>
+    </div>
+
     <!-- Filtr paneli -->
     <div class="card shadow-sm border-0 mb-4 no-print">
         <div class="card-body p-3 p-md-4">
-            <form method="get" action="{% url 'reports' %}" class="row g-3 align-items-end">
+            <form method="get" action="{% url 'reports' %}" id="reportFilterForm" class="row g-3 align-items-end">
+                <input type="hidden" name="report_type" value="{{ report_type }}">
                 <!-- Qidiruv (ID / Tabel / F.I.O.) -->
-                <div class="col-12 col-md-3">
+                <div class="col-12 col-md-4 col-xxl-2">
                     <label for="report-search" class="form-label fw-semibold text-secondary small">
                         <i class="fa-solid fa-magnifying-glass me-1"></i>{{ t.search_employee }}
                     </label>
@@ -77,7 +118,7 @@
                 </div>
 
                 <!-- Boshlanish sanasi -->
-                <div class="col-6 col-md-2">
+                <div class="col-6 col-md-4 col-xxl-2">
                     <label for="start_date" class="form-label fw-semibold text-secondary small">
                         <i class="fa-regular fa-calendar-plus me-1"></i>{{ t.start_date }}
                     </label>
@@ -85,7 +126,7 @@
                 </div>
 
                 <!-- Tugash sanasi -->
-                <div class="col-6 col-md-2">
+                <div class="col-6 col-md-4 col-xxl-2">
                     <label for="end_date" class="form-label fw-semibold text-secondary small">
                         <i class="fa-regular fa-calendar-check me-1"></i>{{ t.end_date }}
                     </label>
@@ -93,7 +134,7 @@
                 </div>
 
                 <!-- Bo'lim filtri -->
-                <div class="col-6 col-md-2">
+                <div class="col-6 col-md-4 col-xxl-2">
                     <label for="department" class="form-label fw-semibold text-secondary small">
                         <i class="fa-solid fa-building me-1"></i>{{ t.department }}
                     </label>
@@ -108,20 +149,22 @@
                 </div>
 
                 <!-- Davomat holati filtri -->
-                <div class="col-6 col-md-1">
+                <div class="col-6 col-md-4 col-xxl-2">
                     <label for="status_filter" class="form-label fw-semibold text-secondary small">
                         {{ t.status }}
                     </label>
                     <select id="status_filter" name="status" class="form-select">
                         <option value="" {% if not status_filter %}selected{% endif %}>{{ t.filter_all }}</option>
-                        <option value="present" {% if status_filter == 'present' %}selected{% endif %}>Kelgan</option>
-                        <option value="absent" {% if status_filter == 'absent' %}selected{% endif %}>Kelmagan</option>
+                        <option value="present" {% if status_filter == 'present' %}selected{% endif %}>{{ t.status_present }}</option>
+                        <option value="absent" {% if status_filter == 'absent' %}selected{% endif %}>{{ t.status_absent }}</option>
+                        <option value="late" {% if status_filter == 'late' %}selected{% endif %}>{{ t.status_late }}</option>
+                        <option value="early_leave" {% if status_filter == 'early_leave' %}selected{% endif %}>{{ t.status_early_leave }}</option>
                     </select>
                 </div>
 
                 <!-- Filtrlash tugmalari -->
-                <div class="col-12 col-md-2 d-flex gap-2">
-                    <button type="submit" class="btn btn-primary flex-grow-1">
+                <div class="col-12 col-md-4 col-xxl-2 d-flex gap-2">
+                    <button type="submit" id="reportFilterSubmit" class="btn btn-primary flex-grow-1 text-nowrap">
                         <i class="fa-solid fa-filter me-1"></i>{{ t.filter }}
                     </button>
                     <a href="{% url 'reports' %}" class="btn btn-outline-secondary" title="{{ t.filter_clean }}">
@@ -149,6 +192,156 @@
     </div>
 
     <!-- Hisobot jadvali -->
+    {% if report_type == 'daily_detail' or report_type == 'late_absent' %}
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+            <h6 class="fw-bold mb-0 text-dark">
+                {% if report_type == 'late_absent' %}
+                    <i class="fa-solid fa-triangle-exclamation text-warning me-2"></i>Kechikishlar, erta ketish va sababsiz kelmagan kunlar
+                {% else %}
+                    <i class="fa-solid fa-calendar-day text-primary me-2"></i>Har bir kunlik kirish va chiqish vaqtlari
+                {% endif %}
+            </h6>
+            <span class="badge bg-light text-dark border">Jami yozuvlar: {{ daily_rows|length }}</span>
+        </div>
+        {% if daily_rows|length > 2500 %}
+        <div class="alert alert-info rounded-0 mb-0 small py-2">
+            <i class="fa-solid fa-bolt me-1"></i> Katta davr ({{ daily_rows|length }} ta qator): PDF eksportda tezlik uchun birinchi <strong>2500 ta</strong> qator chiqadi; to'liq ro'yxat uchun <strong>Excel (.xlsx)</strong> tugmasidan foydalaning.
+        </div>
+        {% endif %}
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th class="text-center" style="width: 48px;">#</th>
+                        <th>Sana</th>
+                        <th>{{ t.employees }}</th>
+                        <th>{{ t.tab_number }}</th>
+                        <th>{{ t.department }}</th>
+                        <th class="text-center">Kelish vaqti</th>
+                        <th class="text-center">Ketish vaqti</th>
+                        <th class="text-center">Kechikish</th>
+                        <th class="text-center">Ishlangan soat</th>
+                        <th>Holat</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in daily_page_obj %}
+                    <tr class="{% if row.status_code == 'absent' %}table-danger{% elif row.is_late %}table-warning{% endif %}">
+                        <td class="text-center text-muted small">{{ forloop.counter0|add:daily_page_obj.start_index }}</td>
+                        <td class="font-monospace small text-nowrap">
+                            <strong>{{ row.date|date:"d.m.Y" }}</strong>
+                            <span class="badge bg-light text-secondary border ms-1">{{ row.weekday_short }}</span>
+                        </td>
+                        <td>
+                            <a href="{% url 'employee_detail' row.employee.id %}?date={{ row.date|date:'Y-m-d' }}" class="fw-bold text-decoration-none text-dark">
+                                {{ row.employee.full_name }}
+                            </a>
+                        </td>
+                        <td><span class="badge bg-light text-dark border font-monospace">{{ row.employee.tab_number }}</span></td>
+                        <td class="small text-secondary">{{ row.employee.department_name }}</td>
+                        <td class="text-center font-monospace">
+                            {% if row.first_entry != "—" %}
+                                <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">{{ row.first_entry }}</span>
+                            {% else %}
+                                <span class="text-muted">—</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-center font-monospace">
+                            {% if row.last_exit != "—" %}
+                                <span class="badge bg-warning-subtle text-dark border border-warning-subtle px-2 py-1">{{ row.last_exit }}</span>
+                            {% else %}
+                                <span class="text-muted">—</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-center small">
+                            {% if row.late_minutes %}
+                                <span class="badge bg-danger-subtle text-danger">+{{ row.late_minutes }} daq</span>
+                            {% else %}
+                                <span class="text-muted">—</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-center font-monospace fw-semibold">{{ row.worked_short_str }}</td>
+                        <td>
+                            <span class="badge bg-{{ row.badge_css }}-subtle text-{{ row.badge_css }} border">{{ row.status_label }}</span>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="10" class="text-center py-5 text-muted">Tanlangan davrda yozuvlar topilmadi</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if daily_page_obj and daily_page_obj.has_other_pages %}
+        <div class="card-footer bg-white d-flex justify-content-between align-items-center no-print">
+            <small class="text-muted">Sahifa {{ daily_page_obj.number }} / {{ daily_page_obj.paginator.num_pages }} ({{ daily_rows|length }} ta qator)</small>
+            <div class="btn-group btn-group-sm">
+                {% if daily_page_obj.has_previous %}
+                    <a class="btn btn-outline-secondary" href="?report_type={{ report_type }}&page={{ daily_page_obj.previous_page_number }}&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}">Oldingi</a>
+                {% endif %}
+                {% if daily_page_obj.has_next %}
+                    <a class="btn btn-outline-secondary" href="?report_type={{ report_type }}&page={{ daily_page_obj.next_page_number }}&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}">Keyingi</a>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    {% elif report_type == 'daily_matrix' %}
+    <div class="card shadow-sm border-0">
+        {% if matrix_data.truncated %}
+        <div class="alert alert-warning rounded-0 mb-0 small py-2">
+            <i class="fa-solid fa-circle-info me-1"></i> Jadval qulay ko'rinishi uchun matritsada maksimal birinchi <strong>31 kun</strong> ko'rsatilmoqda. To'liq davr uchun <strong>Kunlik kirish-chiqish</strong> tabidan foydalaning.
+        </div>
+        {% endif %}
+        <div class="table-responsive">
+            <table class="table table-bordered table-sm table-hover align-middle mb-0" style="font-size: 0.76rem;">
+                <thead class="table-dark text-center">
+                    <tr>
+                        <th>#</th>
+                        <th class="text-start">{{ t.employees }}</th>
+                        <th>Tab</th>
+                        {% for d in matrix_data.days %}
+                        <th style="min-width: 58px;">{{ d|date:"d.m" }}</th>
+                        {% endfor %}
+                        <th>Keldi</th>
+                        <th>Kech.</th>
+                        <th>Soat</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in matrix_data.rows %}
+                    <tr>
+                        <td class="text-center text-muted">{{ forloop.counter }}</td>
+                        <td class="fw-semibold text-nowrap">
+                            <a href="{% url 'employee_detail' row.employee.id %}?date={{ end_date|date:'Y-m-d' }}" class="text-decoration-none text-dark">{{ row.employee.full_name }}</a>
+                        </td>
+                        <td class="text-center font-monospace">{{ row.employee.tab_number }}</td>
+                        {% for c in row.cells %}
+                        <td class="text-center font-monospace {% if c.css == 'present' %}bg-success-subtle text-success{% elif c.css == 'late' %}bg-warning-subtle text-dark{% elif c.css == 'early' %}bg-info-subtle text-dark{% elif c.css == 'absent' %}bg-danger-subtle text-danger{% elif c.css == 'leave' %}bg-primary-subtle text-primary{% else %}bg-light text-muted{% endif %}">
+                            {% if c.first_entry_short or c.last_exit_short %}
+                                <div class="fw-bold">{{ c.first_entry_short }}</div>
+                                <div style="opacity: 0.8;">{{ c.last_exit_short }}</div>
+                            {% else %}
+                                <span>{{ c.short_label }}</span>
+                            {% endif %}
+                        </td>
+                        {% endfor %}
+                        <td class="text-center fw-bold text-success">{{ row.report.work_days }}</td>
+                        <td class="text-center fw-bold text-warning-emphasis">{{ row.report.late_days }}</td>
+                        <td class="text-center fw-bold font-monospace">{{ row.report.total_hours }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="40" class="text-center text-muted py-5">Ma'lumot topilmadi</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    {% else %}
     <div class="card shadow-sm border-0">
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
@@ -234,14 +427,53 @@
             </div>
         </div>
     </div>
+    {% endif %}
 </div>
 {% endblock %}
 
 {% block extra_js %}
 {% include 'core/includes/smart_datepicker.html' %}
 <script>
+function formatYMD(dt) {
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+function applyDatePreset(preset) {
+    const now = new Date();
+    let start = new Date(now);
+    let end = new Date(now);
+
+    if (preset === 'yesterday') {
+        start.setDate(now.getDate() - 1);
+        end = new Date(start);
+    } else if (preset === 'week') {
+        const day = (now.getDay() + 6) % 7; // Dushanba = 0
+        start.setDate(now.getDate() - day);
+    } else if (preset === 'month') {
+        start = new Date(now.getFullYear(), now.getMonth(), 1);
+    } else if (preset === 'prev_month') {
+        start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        end = new Date(now.getFullYear(), now.getMonth(), 0);
+    }
+
+    document.getElementById('start_date').value = formatYMD(start);
+    document.getElementById('end_date').value = formatYMD(end);
+    document.getElementById('reportFilterForm').submit();
+}
+
 document.addEventListener('DOMContentLoaded', function () {
     window.initSmartDatePickers({{ available_dates_json|default:"{}"|safe }});
+    const formEl = document.getElementById('reportFilterForm');
+    const subBtn = document.getElementById('reportFilterSubmit');
+    if (formEl && subBtn) {
+        formEl.addEventListener('submit', function () {
+            subBtn.disabled = true;
+            subBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>...';
+        });
+    }
 });
 </script>
 {% endblock %}

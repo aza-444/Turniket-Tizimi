@@ -160,6 +160,14 @@
                                     </label>
                                 </div>
                             </div>
+                            <div class="col-12 col-md-6">
+                                <div class="form-check">
+                                    {{ form.notify_unknown_persons }}
+                                    <label class="form-check-label" for="{{ form.notify_unknown_persons.id_for_label }}">
+                                        🚨 {{ t.tg_notify_unknown }}
+                                    </label>
+                                </div>
+                            </div>
                         </div>
 
                         <hr class="my-4">

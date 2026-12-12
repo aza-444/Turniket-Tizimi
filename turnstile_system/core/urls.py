@@ -14,6 +14,7 @@ urlpatterns = [
     path("employees/<int:pk>/photo/", views.employee_photo_view, name="employee_photo"),
     path("employees/<int:pk>/edit/", views.employee_edit, name="employee_edit"),
     path("employees/<int:pk>/delete/", views.employee_delete, name="employee_delete"),
+    path("employees/<int:pk>/push-turnstiles/", views.employee_push_turnstiles_view, name="employee_push_turnstiles"),
 
     # Turniket
     path("turnstile/", views.turnstile_page, name="turnstile_page"),
@@ -45,10 +46,19 @@ urlpatterns = [
     path("attendance/<int:pk>/update/<int:log_id>/", views.attendance_update, name="attendance_update"),
     path("attendance/<int:pk>/delete/<int:log_id>/", views.attendance_delete_log, name="attendance_delete_log"),
 
-    # Hisobotlar
+    # Hisobotlar va T-13 Tabel
     path("reports/", views.reports, name="reports"),
     path("reports/export/excel/", views.reports_export_excel, name="reports_export_excel"),
     path("reports/export/pdf/", views.reports_export_pdf, name="reports_export_pdf"),
+    path("reports/timesheet-t13/", views.timesheet_t13_view, name="timesheet_t13"),
+    path("reports/timesheet-t13/salary/<int:pk>/", views.timesheet_t13_update_salary_view, name="timesheet_t13_update_salary"),
+    path("reports/timesheet-t13/export/excel/", views.timesheet_t13_export_excel, name="timesheet_t13_export_excel"),
+    path("reports/timesheet-t13/export/pdf/", views.timesheet_t13_export_pdf, name="timesheet_t13_export_pdf"),
+
+    # Audit, Litsenziya va Yangilanishlar
+    path("audit-logs/", views.audit_log_list_view, name="audit_log_list"),
+    path("license/", views.license_settings_view, name="license_settings"),
+    path("settings/updates/", views.system_update_view, name="system_update"),
 
     # Telegram Bot sozlamalari
     path("telegram-settings/", views.telegram_settings_view, name="telegram_settings"),

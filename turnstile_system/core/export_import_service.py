@@ -792,3 +792,643 @@ def import_logs_from_excel(uploaded_file) -> Dict:
         AccessLog.objects.bulk_create(to_create, batch_size=500)
 
     return {"imported": imported, "skipped": skipped, "errors": errors}
+
+
+# ╔═══════════════════════════════════════════════════════════╗
+# ║      OYLIK T-13 TABEL VA ISH HAQI EKSPORTI                ║
+# ╚═══════════════════════════════════════════════════════════╝
+
+def export_timesheet_t13_excel(t13_data: Dict, dept_name: str = "Barcha bo'limlar") -> HttpResponse:
+    """Oylik T-13 tabel va ish haqi hisob-kitobini Excel (.xlsx) faylga eksport qiladi."""
+    year = t13_data["year"]
+    month = t13_data["month"]
+    num_days = t13_data["num_days"]
+    rows = t13_data["rows"]
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = f"Tabel T-13 ({month:02d}.{year})"
+
+    title_font = Font(name="Calibri", size=14, bold=True, color="0F172A")
+    subtitle_font = Font(name="Calibri", size=10, italic=True, color="475569")
+    header_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    header_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
+    present_fill = PatternFill(start_color="DCFCE7", end_color="DCFCE7", fill_type="solid")
+    late_fill = PatternFill(start_color="FEF3C7", end_color="FEF3C7", fill_type="solid")
+    absent_fill = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
+    off_fill = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid")
+    leave_fill = PatternFill(start_color="DBEAFE", end_color="DBEAFE", fill_type="solid")
+    thin_side = Side(border_style="thin", color="CBD5E1")
+    border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+    total_cols = 4 + num_days + 9  # #, FIO, Tabel, Bolim + 1..31 + 1-15, 16-31, Keldi, Kelmadi, Kech, Soat, Jarima, OT, Jami Maosh
+    last_col_letter = get_column_letter(total_cols)
+
+    ws.merge_cells(f"A1:{last_col_letter}1")
+    ws["A1"] = f"T-13 Ish vaqti tabeli va ish haqi hisob-kitobi — {month:02d}.{year}"
+    ws["A1"].font = title_font
+    ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[1].height = 26
+
+    ws.merge_cells(f"A2:{last_col_letter}2")
+    ws["A2"] = f"Bo'lim: {dept_name} | Xodimlar: {len(rows)} | Smart Control"
+    ws["A2"].font = subtitle_font
+    ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[2].height = 18
+
+    headers = ["#", "Xodim (F.I.O.)", "Tabel №", "Bo'lim"]
+    headers.extend([str(d) for d in range(1, num_days + 1)])
+    headers.extend(["1–15 (Avans)", "16–31", "Keldi", "Kelmadi", "Kechikish", "Soat", "Jarima", "OT haq", "Hisoblangan maosh"])
+
+    ws.append([])
+    ws.append(headers)
+    ws.row_dimensions[4].height = 26
+    for c_idx in range(1, len(headers) + 1):
+        cell = ws.cell(row=4, column=c_idx)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cell.border = border
+
+    for idx, row in enumerate(rows, start=1):
+        emp = row["employee"]
+        rep = row["report"]
+        pay = row["payroll"]
+        line = [idx, emp.full_name, emp.tab_number, emp.department_name]
+        for cell_info in row["cells"]:
+            if cell_info["code"] in ("Я", "РВ"):
+                line.append(f"{cell_info['code']}\n{cell_info.get('hours_str') or cell_info['hours']}")
+            else:
+                line.append(cell_info["code"])
+        line.extend([
+            f"{row.get('half1_days', 0)}k / {row.get('half1_hours', '0:00')}",
+            f"{row.get('half2_days', 0)}k / {row.get('half2_hours', '0:00')}",
+            rep["work_days"],
+            rep["absent_days"],
+            rep["late_days"],
+            rep["total_hours"],
+            pay["penalty_amount"],
+            pay["overtime_pay"],
+            pay["net_salary"],
+        ])
+        ws.append(line)
+        r_idx = ws.max_row
+        ws.row_dimensions[r_idx].height = 26
+
+        for c_idx in range(1, len(headers) + 1):
+            cell = ws.cell(row=r_idx, column=c_idx)
+            cell.border = border
+            cell.font = Font(name="Calibri", size=9, bold=(c_idx == len(headers)))
+            cell.alignment = Alignment(
+                horizontal="left" if c_idx in (2, 4) else ("right" if c_idx >= len(headers) - 2 else "center"),
+                vertical="center",
+                wrap_text=True,
+            )
+            if c_idx >= len(headers) - 2:
+                cell.number_format = "#,##0"
+            if 5 <= c_idx < 5 + num_days:
+                c_meta = row["cells"][c_idx - 5]
+                if c_meta["css"] == "present":
+                    cell.fill = present_fill
+                elif c_meta["css"] == "present-late":
+                    cell.fill = late_fill
+                elif c_meta["css"] == "absent":
+                    cell.fill = absent_fill
+                elif c_meta["css"] == "leave":
+                    cell.fill = leave_fill
+                elif c_meta["css"] in ("off", "off-work"):
+                    cell.fill = off_fill
+
+    # Jami qatori
+    totals = t13_data.get("totals", {})
+    tot_line = ["", f"JAMI ({len(rows)} nafar xodim)", "", ""] + [""] * num_days + [
+        "", "", totals.get("work_days", 0), totals.get("absent_days", 0), totals.get("late_days", 0),
+        f"{totals.get('worked_hours', 0)} s",
+        totals.get("penalty_amount", 0),
+        totals.get("overtime_pay", 0),
+        totals.get("net_salary", 0),
+    ]
+    ws.append(tot_line)
+    sum_row = ws.max_row
+    ws.row_dimensions[sum_row].height = 24
+    for c_idx in range(1, len(headers) + 1):
+        cell = ws.cell(row=sum_row, column=c_idx)
+        cell.font = Font(name="Calibri", size=9.5, bold=True)
+        cell.fill = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
+        cell.border = border
+        cell.alignment = Alignment(horizontal="left" if c_idx == 2 else ("right" if c_idx >= len(headers) - 2 else "center"), vertical="center")
+        if c_idx >= len(headers) - 2:
+            cell.number_format = "#,##0"
+
+    # Imzo qatorlari
+    ws.append([])
+    ws.append(["", "Tuzuvchi (Kadrlar bo'limi): ___________________", "", "", "", "Bosh hisobchi: ___________________", "", "", "", "", "", "Rahbar tasdiqladi: ___________________"])
+
+    ws.column_dimensions["A"].width = 5
+    ws.column_dimensions["B"].width = 26
+    ws.column_dimensions["C"].width = 9
+    ws.column_dimensions["D"].width = 16
+    for d_i in range(5, 5 + num_days):
+        ws.column_dimensions[get_column_letter(d_i)].width = 5.5
+    tail_widths = [13, 13, 7, 8, 9, 9, 13, 13, 17]
+    for off, w in enumerate(tail_widths):
+        ws.column_dimensions[get_column_letter(5 + num_days + off)].width = w
+
+    ws.freeze_panes = "E5"
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    filename = f"tabel_t13_{year}_{month:02d}.xlsx"
+    response = HttpResponse(
+        buf.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+def export_timesheet_t13_pdf(t13_data: Dict, dept_name: str = "Barcha bo'limlar") -> HttpResponse:
+    """Oylik T-13 tabel va ish haqi xulosasini PDF (.pdf) faylga eksport qiladi."""
+    font_reg, font_bold = _ensure_pdf_unicode_font()
+    year = t13_data["year"]
+    month = t13_data["month"]
+    num_days = t13_data["num_days"]
+    rows = t13_data["rows"]
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=landscape(A4),
+        leftMargin=6 * mm,
+        rightMargin=6 * mm,
+        topMargin=8 * mm,
+        bottomMargin=8 * mm,
+        title=f"Tabel T-13 {month:02d}.{year}",
+    )
+
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "T13Title", parent=styles["Heading2"], fontName=font_bold, fontSize=12, alignment=1, spaceAfter=2
+    )
+    sub_style = ParagraphStyle(
+        "T13Sub", parent=styles["Normal"], fontName=font_reg, fontSize=8, alignment=1, textColor=colors.HexColor("#475569"), spaceAfter=6
+    )
+
+    elements = [
+        Paragraph(f"T-13 Ish vaqti tabeli va ish haqi — {month:02d}.{year}", title_style),
+        Paragraph(f"Bo'lim: {dept_name} | Xodimlar soni: {len(rows)} ta", sub_style),
+    ]
+
+    headers = ["#", "Xodim", "Tab"] + [str(d) for d in range(1, num_days + 1)] + ["Keldi", "Soat", "Maosh"]
+    table_data = [headers]
+    for idx, row in enumerate(rows, start=1):
+        emp = row["employee"]
+        rep = row["report"]
+        pay = row["payroll"]
+        short_name = emp.full_name[:22]
+        line = [str(idx), short_name, str(emp.tab_number)]
+        line.extend([c["code"] for c in row["cells"]])
+        line.extend([str(rep["work_days"]), rep["total_hours"], f"{pay['net_salary']:,}".replace(",", " ")])
+        table_data.append(line)
+
+    totals = t13_data.get("totals", {})
+    table_data.append(
+        ["", f"JAMI ({len(rows)} ta)", ""]
+        + [""] * num_days
+        + [
+            str(totals.get("work_days", 0)),
+            f"{totals.get('worked_hours', 0)}s",
+            totals.get("net_salary_fmt", "0"),
+        ]
+    )
+
+    day_w = 5.4 * mm
+    col_widths = [6 * mm, 34 * mm, 10 * mm] + [day_w] * num_days + [9 * mm, 11 * mm, 21 * mm]
+
+    tbl = Table(table_data, colWidths=col_widths, repeatRows=1)
+    tbl_style = [
+        ("FONTNAME", (0, 0), (-1, 0), font_bold),
+        ("FONTNAME", (0, 1), (-1, -1), font_reg),
+        ("FONTSIZE", (0, 0), (-1, 0), 6.2),
+        ("FONTSIZE", (0, 1), (-1, -1), 5.8),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E293B")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("ALIGN", (1, 1), (1, -1), "LEFT"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#CBD5E1")),
+        ("TOPPADDING", (0, 0), (-1, -1), 2),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        ("LEFTPADDING", (0, 0), (-1, -1), 1.5),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 1.5),
+    ]
+    tbl.setStyle(TableStyle(tbl_style))
+    elements.append(tbl)
+    doc.build(elements)
+
+    buf.seek(0)
+    filename = f"tabel_t13_{year}_{month:02d}.pdf"
+    response = HttpResponse(buf.getvalue(), content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+# ╔═══════════════════════════════════════════════════════════╗
+# ║      KUNLIK KIRISH-CHIQISH VA MATRITSA EKSPORTLARI        ║
+# ╚═══════════════════════════════════════════════════════════╝
+
+def export_daily_detail_report_excel(
+    daily_rows: List[Dict],
+    start_date: date,
+    end_date: date,
+    department_name: str = "Barcha bo'limlar",
+    company_name: str = "",
+    title: str = "Kunlik kirish-chiqish batafsil hisoboti",
+    filename_prefix: str = "kunlik_kirish_chiqish",
+) -> HttpResponse:
+    """Har bir kunlik kelish/ketish vaqtlarini Excel (.xlsx) formatda eksport qiladi."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Kunlik hisobot"
+
+    title_font = Font(name="Calibri", size=14, bold=True, color="0F172A")
+    subtitle_font = Font(name="Calibri", size=10, italic=True, color="475569")
+    header_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    header_fill = PatternFill(start_color="1E40AF", end_color="1E40AF", fill_type="solid")
+    present_fill = PatternFill(start_color="DCFCE7", end_color="DCFCE7", fill_type="solid")
+    late_fill = PatternFill(start_color="FEF3C7", end_color="FEF3C7", fill_type="solid")
+    absent_fill = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
+    info_fill = PatternFill(start_color="DBEAFE", end_color="DBEAFE", fill_type="solid")
+    thin_side = Side(border_style="thin", color="CBD5E1")
+    border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+    prefix = f"{company_name} — " if company_name else ""
+    ws.merge_cells("A1:M1")
+    ws["A1"] = f"{prefix}{title}"
+    ws["A1"].font = title_font
+    ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[1].height = 26
+
+    ws.merge_cells("A2:M2")
+    ws["A2"] = f"Smart Control | Davr: {start_date:%d.%m.%Y} — {end_date:%d.%m.%Y} | Bo'lim: {department_name} | Yozuvlar: {len(daily_rows)}"
+    ws["A2"].font = subtitle_font
+    ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[2].height = 18
+
+    headers = [
+        "#", "Sana", "Kun", "Xodim (F.I.O.)", "Tabel №", "Bo'lim",
+        "Kelish vaqti", "Ketish vaqti", "Kechikish (daq)", "Erta ketish (daq)",
+        "Tushlik (daq)", "Ishlangan soat", "Holat",
+    ]
+    ws.append([])
+    ws.append(headers)
+    ws.row_dimensions[4].height = 24
+    for c_idx in range(1, len(headers) + 1):
+        cell = ws.cell(row=4, column=c_idx)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cell.border = border
+
+    align_left = Alignment(horizontal="left", vertical="center")
+    align_center = Alignment(horizontal="center", vertical="center")
+    sum_fill = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
+    sum_font = Font(name="Calibri", size=10, bold=True)
+
+    total_sec = 0
+    for idx, row in enumerate(daily_rows, start=1):
+        emp = row["employee"]
+        total_sec += int(row.get("worked_seconds", 0) or 0)
+        ws.append([
+            idx,
+            row["date"].strftime("%d.%m.%Y"),
+            row["weekday_short"],
+            emp.full_name,
+            emp.tab_number,
+            emp.department_name,
+            row["first_entry"],
+            row["last_exit"],
+            row["late_minutes"] if row["late_minutes"] else 0,
+            row["early_leave_minutes"] if row["early_leave_minutes"] else 0,
+            row["lunch_minutes"] if row["lunch_minutes"] else 0,
+            row["worked_short_str"],
+            row["status_label"],
+        ])
+        r_idx = ws.max_row
+        ws.row_dimensions[r_idx].height = 20
+        status_code = row["status_code"]
+        status_fill = (
+            present_fill if status_code in ("present", "off_worked")
+            else late_fill if status_code == "late"
+            else absent_fill if status_code == "absent"
+            else info_fill
+        )
+        for c_idx in range(1, len(headers) + 1):
+            cell = ws.cell(row=r_idx, column=c_idx)
+            cell.border = border
+            cell.alignment = align_left if c_idx in (4, 6, 13) else align_center
+            if c_idx == 13:
+                cell.fill = status_fill
+
+    tot_h = total_sec // 3600
+    tot_m = (total_sec % 3600) // 60
+    ws.append(["", "", "", f"JAMI ({len(daily_rows)} ta qator)", "", "", "", "", "", "", "", f"{tot_h}:{tot_m:02d}", ""])
+    sum_row = ws.max_row
+    for c_idx in range(1, len(headers) + 1):
+        cell = ws.cell(row=sum_row, column=c_idx)
+        cell.font = sum_font
+        cell.border = border
+        cell.fill = sum_fill
+        cell.alignment = align_center
+
+    widths = [6, 12, 6, 32, 10, 20, 12, 12, 14, 15, 12, 14, 24]
+    for i, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.freeze_panes = "A5"
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    filename = f"{filename_prefix}_{start_date:%Y%m%d}_{end_date:%Y%m%d}.xlsx"
+    response = HttpResponse(
+        buf.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+def export_daily_detail_report_pdf(
+    daily_rows: List[Dict],
+    start_date: date,
+    end_date: date,
+    department_name: str = "Barcha bo'limlar",
+    company_name: str = "",
+    title: str = "Kunlik kirish-chiqish batafsil hisoboti",
+    filename_prefix: str = "kunlik_kirish_chiqish",
+) -> HttpResponse:
+    """Har bir kunlik kelish/ketish vaqtlarini PDF (.pdf) formatda eksport qiladi."""
+    font_reg, font_bold = _ensure_pdf_unicode_font()
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=landscape(A4),
+        leftMargin=8 * mm,
+        rightMargin=8 * mm,
+        topMargin=10 * mm,
+        bottomMargin=10 * mm,
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle("DDTitle", parent=styles["Heading2"], fontName=font_bold, fontSize=13, alignment=1, spaceAfter=3)
+    sub_style = ParagraphStyle("DDSub", parent=styles["Normal"], fontName=font_reg, fontSize=8.5, alignment=1, textColor=colors.HexColor("#475569"), spaceAfter=8)
+    cell_style = ParagraphStyle("DDCell", parent=styles["Normal"], fontName=font_reg, fontSize=7.2, leading=9)
+    hdr_style = ParagraphStyle("DDHdr", parent=styles["Normal"], fontName=font_bold, fontSize=7.5, alignment=1, textColor=colors.white)
+
+    prefix = f"{company_name} — " if company_name else ""
+    elements = [
+        Paragraph(f"{prefix}{title}", title_style),
+        Paragraph(f"Davr: {start_date:%d.%m.%Y} — {end_date:%d.%m.%Y} | Bo'lim: {department_name} | Qatorlar: {len(daily_rows)}", sub_style),
+    ]
+
+    headers = [
+        Paragraph("#", hdr_style),
+        Paragraph("Sana", hdr_style),
+        Paragraph("Kun", hdr_style),
+        Paragraph("Xodim (F.I.O.)", hdr_style),
+        Paragraph("Tab", hdr_style),
+        Paragraph("Bo'lim", hdr_style),
+        Paragraph("Kelish", hdr_style),
+        Paragraph("Ketish", hdr_style),
+        Paragraph("Kech.", hdr_style),
+        Paragraph("Soat", hdr_style),
+        Paragraph("Holat", hdr_style),
+    ]
+    MAX_DAILY_PDF_ROWS = 2500
+    total_count = len(daily_rows)
+    truncated_pdf = total_count > MAX_DAILY_PDF_ROWS
+    render_rows = daily_rows[:MAX_DAILY_PDF_ROWS]
+
+    table_data = [headers]
+    for idx, row in enumerate(render_rows, start=1):
+        emp = row["employee"]
+        table_data.append([
+            str(idx),
+            row["date"].strftime("%d.%m.%Y"),
+            row["weekday_short"],
+            Paragraph(emp.full_name, cell_style),
+            str(emp.tab_number),
+            Paragraph(emp.department_name, cell_style),
+            row["first_entry"],
+            row["last_exit"],
+            f"+{row['late_minutes']}d" if row["late_minutes"] else "—",
+            row["worked_short_str"],
+            Paragraph(row["status_label"], cell_style),
+        ])
+
+    if truncated_pdf:
+        table_data.append([
+            "",
+            "",
+            "",
+            Paragraph(
+                f"<b>Diqqat: Jami {total_count} ta qator. PDF tezligi uchun birinchi {MAX_DAILY_PDF_ROWS} tasi ko'rsatildi; to'liq ro'yxat uchun Excel (.xlsx) dan foydalaning.</b>",
+                cell_style,
+            ),
+            "", "", "", "", "", "", "",
+        ])
+
+    col_widths = [8 * mm, 20 * mm, 10 * mm, 52 * mm, 14 * mm, 32 * mm, 18 * mm, 18 * mm, 15 * mm, 16 * mm, 44 * mm]
+    tbl = Table(table_data, colWidths=col_widths, repeatRows=1)
+    tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E40AF")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, -1), font_reg),
+        ("FONTSIZE", (0, 1), (-1, -1), 7.2),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("ALIGN", (3, 1), (3, -1), "LEFT"),
+        ("ALIGN", (5, 1), (5, -1), "LEFT"),
+        ("ALIGN", (10, 1), (10, -1), "LEFT"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#CBD5E1")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+    ]))
+    elements.append(tbl)
+    doc.build(elements)
+
+    buf.seek(0)
+    filename = f"{filename_prefix}_{start_date:%Y%m%d}_{end_date:%Y%m%d}.pdf"
+    response = HttpResponse(buf.getvalue(), content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+def export_daily_matrix_report_excel(
+    matrix_data: Dict,
+    start_date: date,
+    end_date: date,
+    department_name: str = "Barcha bo'limlar",
+    company_name: str = "",
+) -> HttpResponse:
+    """Kunlik matritsa (har bir sana ustunida Kirish/Chiqish) Excel eksporti."""
+    days = matrix_data["days"]
+    rows = matrix_data["rows"]
+    num_days = len(days)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Kunlik matritsa"
+
+    header_font = Font(name="Calibri", size=9, bold=True, color="FFFFFF")
+    header_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
+    present_fill = PatternFill(start_color="DCFCE7", end_color="DCFCE7", fill_type="solid")
+    late_fill = PatternFill(start_color="FEF3C7", end_color="FEF3C7", fill_type="solid")
+    absent_fill = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
+    leave_fill = PatternFill(start_color="DBEAFE", end_color="DBEAFE", fill_type="solid")
+    off_fill = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid")
+    thin_side = Side(border_style="thin", color="CBD5E1")
+    border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+    total_cols = 4 + num_days + 3
+    last_col = get_column_letter(total_cols)
+    prefix = f"{company_name} — " if company_name else ""
+    ws.merge_cells(f"A1:{last_col}1")
+    ws["A1"] = f"{prefix}Kunlik kirish-chiqish matritsasi ({start_date:%d.%m.%Y} — {end_date:%d.%m.%Y})"
+    ws["A1"].font = Font(name="Calibri", size=13, bold=True)
+    ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[1].height = 24
+
+    headers = ["#", "Xodim", "Tabel №", "Bo'lim"] + [d.strftime("%d.%m") for d in days] + ["Keldi", "Kech.", "Soat"]
+    ws.append(headers)
+    ws.row_dimensions[2].height = 22
+    for c_idx in range(1, len(headers) + 1):
+        c = ws.cell(row=2, column=c_idx)
+        c.font = header_font
+        c.fill = header_fill
+        c.alignment = Alignment(horizontal="center", vertical="center")
+        c.border = border
+
+    for idx, row in enumerate(rows, start=1):
+        emp = row["employee"]
+        rep = row["report"]
+        line = [idx, emp.full_name, emp.tab_number, emp.department_name]
+        for cell_meta in row["cells"]:
+            if cell_meta["first_entry_short"] or cell_meta["last_exit_short"]:
+                line.append(f"{cell_meta['first_entry_short']}\n{cell_meta['last_exit_short']}")
+            else:
+                line.append(cell_meta["short_label"])
+        line.extend([rep["work_days"], rep["late_days"], rep["total_hours"]])
+        ws.append(line)
+        r_idx = ws.max_row
+        ws.row_dimensions[r_idx].height = 26
+        for c_idx in range(1, len(headers) + 1):
+            cell = ws.cell(row=r_idx, column=c_idx)
+            cell.border = border
+            cell.font = Font(name="Calibri", size=8.5)
+            cell.alignment = Alignment(horizontal="left" if c_idx in (2, 4) else "center", vertical="center", wrap_text=True)
+            if 5 <= c_idx < 5 + num_days:
+                st = row["cells"][c_idx - 5]["status_code"]
+                cell.fill = (
+                    present_fill if st in ("present", "early")
+                    else late_fill if st == "late"
+                    else absent_fill if st == "absent"
+                    else leave_fill if st == "leave"
+                    else off_fill
+                )
+
+    ws.column_dimensions["A"].width = 5
+    ws.column_dimensions["B"].width = 26
+    ws.column_dimensions["C"].width = 10
+    ws.column_dimensions["D"].width = 16
+    for i in range(5, 5 + num_days):
+        ws.column_dimensions[get_column_letter(i)].width = 8.5
+    for off_i, w in enumerate([7, 7, 9]):
+        ws.column_dimensions[get_column_letter(5 + num_days + off_i)].width = w
+    ws.freeze_panes = "E3"
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    filename = f"kunlik_matritsa_{start_date:%Y%m%d}_{end_date:%Y%m%d}.xlsx"
+    response = HttpResponse(buf.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+def export_daily_matrix_report_pdf(
+    matrix_data: Dict,
+    start_date: date,
+    end_date: date,
+    department_name: str = "Barcha bo'limlar",
+    company_name: str = "",
+) -> HttpResponse:
+    """Kunlik kirish-chiqish matritsasini PDF formatda eksport qiladi."""
+    font_reg, font_bold = _ensure_pdf_unicode_font()
+    days = matrix_data["days"]
+    rows = matrix_data["rows"]
+    num_days = len(days)
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=landscape(A4),
+        leftMargin=6 * mm,
+        rightMargin=6 * mm,
+        topMargin=8 * mm,
+        bottomMargin=8 * mm,
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle("DMTitle", parent=styles["Heading2"], fontName=font_bold, fontSize=12, alignment=1, spaceAfter=2)
+    sub_style = ParagraphStyle("DMSub", parent=styles["Normal"], fontName=font_reg, fontSize=8, alignment=1, textColor=colors.HexColor("#475569"), spaceAfter=6)
+
+    prefix = f"{company_name} — " if company_name else ""
+    elements = [
+        Paragraph(f"{prefix}Kunlik kirish-chiqish matritsasi", title_style),
+        Paragraph(f"Davr: {start_date:%d.%m.%Y} — {end_date:%d.%m.%Y} | Bo'lim: {department_name} | Xodimlar: {len(rows)}", sub_style),
+    ]
+
+    headers = ["#", "Xodim", "Tab"] + [d.strftime("%d.%m") for d in days] + ["Keldi", "Soat"]
+    table_data = [headers]
+    for idx, row in enumerate(rows, start=1):
+        emp = row["employee"]
+        rep = row["report"]
+        line = [str(idx), emp.full_name[:20], str(emp.tab_number)]
+        for c_meta in row["cells"]:
+            if c_meta["first_entry_short"] or c_meta["last_exit_short"]:
+                line.append(f"{c_meta['first_entry_short']}\n{c_meta['last_exit_short']}")
+            else:
+                line.append("—" if c_meta["status_code"] == "off" else "X" if c_meta["status_code"] == "absent" else c_meta["short_label"][:3])
+        line.extend([str(rep["work_days"]), rep["total_hours"]])
+        table_data.append(line)
+
+    avail_w = 285 * mm - (6 * mm + 32 * mm + 9 * mm + 9 * mm + 11 * mm)
+    day_w = max(5.2 * mm, min(14 * mm, avail_w / max(1, num_days)))
+    col_widths = [6 * mm, 32 * mm, 9 * mm] + [day_w] * num_days + [9 * mm, 11 * mm]
+
+    tbl = Table(table_data, colWidths=col_widths, repeatRows=1)
+    tbl.setStyle(TableStyle([
+        ("FONTNAME", (0, 0), (-1, 0), font_bold),
+        ("FONTNAME", (0, 1), (-1, -1), font_reg),
+        ("FONTSIZE", (0, 0), (-1, 0), 5.8),
+        ("FONTSIZE", (0, 1), (-1, -1), 5.4),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E293B")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("ALIGN", (1, 1), (1, -1), "LEFT"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#CBD5E1")),
+        ("TOPPADDING", (0, 0), (-1, -1), 2),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        ("LEFTPADDING", (0, 0), (-1, -1), 1),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 1),
+    ]))
+    elements.append(tbl)
+    doc.build(elements)
+
+    buf.seek(0)
+    filename = f"kunlik_matritsa_{start_date:%Y%m%d}_{end_date:%Y%m%d}.pdf"
+    response = HttpResponse(buf.getvalue(), content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response

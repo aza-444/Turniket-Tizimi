@@ -24,7 +24,7 @@
 <!-- Statistika kartochkalari (6 ta metrika) -->
 <div class="row g-3 mb-4">
     <div class="col-xl-2 col-md-4 col-sm-6">
-        <div class="stat-card" style="background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);">
+        <div class="stat-card" role="button" onclick="openStatModal('all', '{{ t.total_employees|escapejs }}')" style="cursor: pointer; background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);" title="Ro'yxatni ko'rish">
             <div class="d-flex justify-content-between align-items-center">
                 <div>
                     <div class="stat-number">{{ total_employees }}</div>
@@ -35,7 +35,7 @@
         </div>
     </div>
     <div class="col-xl-2 col-md-4 col-sm-6">
-        <div class="stat-card" style="background: linear-gradient(135deg, #10b981 0%, #047857 100%);">
+        <div class="stat-card" role="button" onclick="openStatModal('present', '{{ t.present_today|escapejs }}')" style="cursor: pointer; background: linear-gradient(135deg, #10b981 0%, #047857 100%);" title="Ro'yxatni ko'rish">
             <div class="d-flex justify-content-between align-items-center">
                 <div>
                     <div class="stat-number">{{ present_today }}</div>
@@ -46,7 +46,7 @@
         </div>
     </div>
     <div class="col-xl-2 col-md-4 col-sm-6">
-        <div class="stat-card" style="background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%);">
+        <div class="stat-card" role="button" onclick="openStatModal('absent', '{{ t.absent_today|escapejs }}')" style="cursor: pointer; background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%);" title="Ro'yxatni ko'rish">
             <div class="d-flex justify-content-between align-items-center">
                 <div>
                     <div class="stat-number">{{ absent_today }}</div>
@@ -57,7 +57,7 @@
         </div>
     </div>
     <div class="col-xl-2 col-md-4 col-sm-6">
-        <div class="stat-card" style="background: linear-gradient(135deg, #f59e0b 0%, #b45309 100%);">
+        <div class="stat-card" role="button" onclick="openStatModal('late', '{{ t.late_today|escapejs }}')" style="cursor: pointer; background: linear-gradient(135deg, #f59e0b 0%, #b45309 100%);" title="Ro'yxatni ko'rish">
             <div class="d-flex justify-content-between align-items-center">
                 <div>
                     <div class="stat-number">{{ late_today }}</div>
@@ -68,7 +68,7 @@
         </div>
     </div>
     <div class="col-xl-2 col-md-4 col-sm-6">
-        <div class="stat-card" style="background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%);">
+        <div class="stat-card" role="button" onclick="openStatModal('inside', '{{ t.inside_now|escapejs }}')" style="cursor: pointer; background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%);" title="Ro'yxatni ko'rish">
             <div class="d-flex justify-content-between align-items-center">
                 <div>
                     <div class="stat-number">{{ currently_inside }}</div>
@@ -79,7 +79,7 @@
         </div>
     </div>
     <div class="col-xl-2 col-md-4 col-sm-6">
-        <div class="stat-card" style="background: linear-gradient(135deg, #0ea5e9 0%, #0369a1 100%);">
+        <div class="stat-card" role="button" onclick="openStatModal('lunch', '{{ t.lunch_break|escapejs }}')" style="cursor: pointer; background: linear-gradient(135deg, #0ea5e9 0%, #0369a1 100%);" title="Ro'yxatni ko'rish">
             <div class="d-flex justify-content-between align-items-center">
                 <div>
                     <div class="stat-number">{{ on_lunch_count }}</div>
@@ -157,10 +157,91 @@
     </div>
 </div>
 
+<!-- Jonli xodimlar ro'yxati modali -->
+<div class="modal fade" id="dashboardStatModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-light">
+                <h5 class="modal-title fw-bold" id="statModalTitle">Xodimlar ro'yxati</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="input-group mb-3">
+                    <span class="input-group-text bg-white"><i class="fa-solid fa-magnifying-glass text-muted"></i></span>
+                    <input type="text" id="statModalSearch" class="form-control" placeholder="Ism, tabel raqami yoki bo'lim bo'yicha qidirish...">
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>#</th>
+                                <th>Xodim</th>
+                                <th>Tabel №</th>
+                                <th>Bo'lim</th>
+                                <th>Vaqt / Izoh</th>
+                            </tr>
+                        </thead>
+                        <tbody id="statModalBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- ChartJS Skripti -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>
+    const DASHBOARD_LISTS = {{ dashboard_lists_json|safe }};
+    let currentStatItems = [];
+
+    function renderStatModalRows(filterText) {
+        const tbody = document.getElementById('statModalBody');
+        const q = (filterText || '').trim().toLowerCase();
+        const filtered = q
+            ? currentStatItems.filter(it =>
+                (it.full_name || '').toLowerCase().includes(q)
+                || (it.tab_number || '').toLowerCase().includes(q)
+                || (it.department || '').toLowerCase().includes(q)
+              )
+            : currentStatItems;
+
+        if (!filtered.length) {
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4">Xodimlar topilmadi</td></tr>';
+            return;
+        }
+        tbody.innerHTML = filtered.map((it, idx) => `
+            <tr>
+                <td class="text-muted">${idx + 1}</td>
+                <td><a href="/employees/${it.id}/" class="fw-semibold text-decoration-none">${it.full_name}</a></td>
+                <td><span class="badge bg-light text-dark border font-monospace">${it.tab_number}</span></td>
+                <td><span class="text-muted small">${it.department || '—'}</span></td>
+                <td class="font-monospace small">
+                    ${it.time_info || '—'}
+                    ${it.note ? `<span class="badge bg-warning-subtle text-dark ms-1">${it.note}</span>` : ''}
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    function openStatModal(key, title) {
+        currentStatItems = DASHBOARD_LISTS[key] || [];
+        document.getElementById('statModalTitle').textContent = `${title} (${currentStatItems.length} ta)`;
+        const searchEl = document.getElementById('statModalSearch');
+        searchEl.value = '';
+        renderStatModalRows('');
+        const modalEl = document.getElementById('dashboardStatModal');
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        modal.show();
+    }
+
     document.addEventListener('DOMContentLoaded', function() {
+        const searchEl = document.getElementById('statModalSearch');
+        if (searchEl) {
+            searchEl.addEventListener('input', function() {
+                renderStatModalRows(this.value);
+            });
+        }
         const weekData = {{ week_stats|safe }};
         const ctx = document.getElementById('weekAttendanceChart');
 

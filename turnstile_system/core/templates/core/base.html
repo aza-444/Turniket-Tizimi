@@ -1,10 +1,11 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="uz">
+<html lang="{{ current_lang|default:'uz' }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}{{ brand.name }}{% endblock %}</title>
+    <link rel="icon" type="image/png" href="{% static 'core/img/smart_control_logo.png' %}">
 
     <!-- Bootstrap 5.3.2 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-T3c6CoIi6uLrA9TneNEoa7RxnatzjcDSCmG1MXxSR1GAsXEV/Dwwykc2MPK8M2HN" crossorigin="anonymous">
@@ -240,6 +241,52 @@
             padding: 0.4em 0.7em;
             border-radius: 50rem;
         }
+
+        .stat-card {
+            color: #ffffff;
+            padding: 1.15rem 1.2rem;
+            border-radius: 0.85rem;
+            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+            transition: transform 0.16s ease, box-shadow 0.16s ease;
+            height: 100%;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
+        }
+
+        .stat-number {
+            font-size: 1.75rem;
+            font-weight: 700;
+            line-height: 1.1;
+            color: #ffffff;
+            margin-bottom: 0.2rem;
+        }
+
+        .stat-label {
+            font-size: 0.8rem;
+            font-weight: 500;
+            color: rgba(255, 255, 255, 0.92);
+        }
+
+        .stat-icon {
+            font-size: 1.65rem;
+            color: rgba(255, 255, 255, 0.35);
+        }
+
+        select.form-select {
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            appearance: none;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        select.form-select::picker-icon {
+            display: none;
+        }
     </style>
     {% block extra_css %}{% endblock %}
 </head>
@@ -305,6 +352,14 @@
                     <span>{{ t.reports }}</span>
                 </a>
             </li>
+            {% if request.user.is_superuser or request.user.profile.is_hr %}
+            <li class="sidebar-item">
+                <a href="{% url 'timesheet_t13' %}" class="sidebar-link {% if current_page == 'timesheet_t13' %}active{% endif %}">
+                    <i class="fa-solid fa-table-cells"></i>
+                    <span>{{ t.timesheet_t13 }}</span>
+                </a>
+            </li>
+            {% endif %}
             <li class="sidebar-item">
                 <a href="{% url 'department_list' %}" class="sidebar-link {% if current_page == 'departments' or current_page == 'department_list' %}active{% endif %}">
                     <i class="fa-solid fa-building"></i>
@@ -323,7 +378,7 @@
             <!-- Faqat Administrator uchun Boshqaruv bo'limi -->
             {% if request.user.is_superuser or request.user.profile.is_admin %}
             <li class="sidebar-item mt-3 pt-2 border-top border-secondary border-opacity-25">
-                <small class="text-uppercase text-muted fw-bold px-3 d-block mb-1" style="font-size: 0.72rem; letter-spacing: 0.5px;">{{ t.management_section }}</small>
+                <small class="text-uppercase text-white-50 fw-bold px-3 d-block mb-1" style="font-size: 0.72rem; letter-spacing: 0.5px;">{{ t.management_section }}</small>
                 <a href="{% url 'organization_settings' %}" class="sidebar-link {% if current_page == 'organization_settings' %}active{% endif %}">
                     <i class="fa-solid fa-building-shield text-primary"></i>
                     <span>{{ t.organization_settings }}</span>
@@ -339,6 +394,18 @@
                 <a href="{% url 'user_list' %}" class="sidebar-link {% if current_page == 'users' %}active{% endif %}">
                     <i class="fa-solid fa-user-shield text-warning"></i>
                     <span>{{ t.user_management }}</span>
+                </a>
+                <a href="{% url 'audit_log_list' %}" class="sidebar-link {% if current_page == 'audit_logs' %}active{% endif %}">
+                    <i class="fa-solid fa-clipboard-list text-secondary"></i>
+                    <span>{{ t.audit_logs }}</span>
+                </a>
+                <a href="{% url 'license_settings' %}" class="sidebar-link {% if current_page == 'license_settings' %}active{% endif %}">
+                    <i class="fa-solid fa-certificate text-warning"></i>
+                    <span>{{ t.license_settings }}</span>
+                </a>
+                <a href="{% url 'system_update' %}" class="sidebar-link {% if current_page == 'system_update' %}active{% endif %}">
+                    <i class="fa-solid fa-cloud-arrow-down text-info"></i>
+                    <span>{{ t.system_update }}</span>
                 </a>
             </li>
             {% endif %}
@@ -476,17 +543,19 @@
             return cookieValue;
         }
 
-        // Real-time clock in Uzbek
+        // Real-time clock (UZ / RU)
+        const APP_LANG = "{{ current_lang|default:'uz' }}";
         function updateLiveDateTime() {
             const clockEl = document.getElementById('currentDateTime');
             if (!clockEl) return;
 
             const now = new Date();
-            const dayNames = ["Yakshanba", "Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba"];
-            const monthNames = [
-                "yanvar", "fevral", "mart", "aprel", "may", "iyun",
-                "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"
-            ];
+            const dayNames = APP_LANG === 'ru'
+                ? ["Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"]
+                : ["Yakshanba", "Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba"];
+            const monthNames = APP_LANG === 'ru'
+                ? ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
+                : ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"];
 
             const dayName = dayNames[now.getDay()];
             const day = String(now.getDate()).padStart(2, '0');
@@ -496,7 +565,9 @@
             const minutes = String(now.getMinutes()).padStart(2, '0');
             const seconds = String(now.getSeconds()).padStart(2, '0');
 
-            clockEl.textContent = `${day}-${month}, ${year} | ${dayName} ${hours}:${minutes}:${seconds}`;
+            clockEl.textContent = APP_LANG === 'ru'
+                ? `${day} ${month} ${year} | ${dayName} ${hours}:${minutes}:${seconds}`
+                : `${day}-${month}, ${year} | ${dayName} ${hours}:${minutes}:${seconds}`;
         }
 
         updateLiveDateTime();

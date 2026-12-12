@@ -40,6 +40,7 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "core.middleware.ForcePasswordChangeMiddleware",
+    "core.middleware.LicenseCheckMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -67,10 +68,11 @@ TEMPLATES = [
 WSGI_APPLICATION = "turnstile_project.wsgi.application"
 
 # ─── Ma'lumotlar bazasi ──────────────────────────────────────
+_custom_db_path = os.environ.get("DJANGO_DB_PATH", "").strip()
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": APP_DATA_DIR / "db.sqlite3",
+        "NAME": Path(_custom_db_path) if _custom_db_path else (APP_DATA_DIR / "db.sqlite3"),
         "OPTIONS": {
             "timeout": 30,
         },

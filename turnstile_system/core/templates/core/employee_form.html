@@ -1,7 +1,7 @@
 {% extends 'core/base.html' %}
 {% load widget_tweaks %}
 
-{% block title %}{{ title }} - Turniket tizimi{% endblock %}
+{% block title %}{{ title }} — Smart Control{% endblock %}
 
 {% block content %}
 <div class="container-fluid py-3">
@@ -241,7 +241,30 @@
               </div>
             </div>
 
-            <!-- 5-qator: photo va is_active -->
+            <!-- 5-qator: Maosh va jarima sozlamalari -->
+            <div class="p-3 bg-light rounded-3 border mb-4">
+              <h6 class="fw-bold text-dark mb-3"><i class="fa-solid fa-money-bill-wave text-success me-1"></i> Ish haqi va buxgalteriya sozlamalari (T-13)</h6>
+              <div class="row g-3">
+                <div class="col-md-3">
+                  <label for="{{ form.salary_type.id_for_label }}" class="form-label fw-semibold text-secondary small">{{ form.salary_type.label }}</label>
+                  {{ form.salary_type }}
+                </div>
+                <div class="col-md-3">
+                  <label for="{{ form.base_salary.id_for_label }}" class="form-label fw-semibold text-secondary small">{{ form.base_salary.label }}</label>
+                  {{ form.base_salary }}
+                </div>
+                <div class="col-md-3">
+                  <label for="{{ form.late_penalty_per_min.id_for_label }}" class="form-label fw-semibold text-secondary small">{{ form.late_penalty_per_min.label }}</label>
+                  {{ form.late_penalty_per_min }}
+                </div>
+                <div class="col-md-3">
+                  <label for="{{ form.overtime_multiplier.id_for_label }}" class="form-label fw-semibold text-secondary small">{{ form.overtime_multiplier.label }}</label>
+                  {{ form.overtime_multiplier }}
+                </div>
+              </div>
+            </div>
+
+            <!-- 6-qator: photo va is_active -->
             <div class="row g-3 mb-4">
               <div class="col-md-6">
                 <label for="{{ form.photo.id_for_label }}" class="form-label fw-semibold text-secondary small">
@@ -253,7 +276,7 @@
                 {% endif %}
               </div>
               <div class="col-md-6">
-                <div class="form-check form-switch pt-4">
+                <div class="form-check form-switch pt-2">
                   {% render_field form.is_active class="form-check-input" id=form.is_active.id_for_label %}
                   <label class="form-check-label fw-semibold" for="{{ form.is_active.id_for_label }}">
                     {{ form.is_active.label }}
@@ -264,6 +287,12 @@
                       {% for error in form.is_active.errors %}{{ error }}{% endfor %}
                     </div>
                   {% endif %}
+                </div>
+                <div class="form-check form-switch pt-2">
+                  {{ form.push_to_turnstiles }}
+                  <label class="form-check-label fw-semibold text-primary" for="{{ form.push_to_turnstiles.id_for_label }}">
+                    <i class="fa-solid fa-upload me-1"></i> {{ form.push_to_turnstiles.label }}
+                  </label>
                 </div>
               </div>
             </div>

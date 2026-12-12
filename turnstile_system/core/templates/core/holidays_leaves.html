@@ -9,7 +9,7 @@
             <h2 class="h3 fw-bold text-dark mb-1">
                 <i class="fa-solid fa-calendar-check text-primary me-2"></i>{{ t.holidays_leaves }}
             </h2>
-            <p class="text-muted mb-0">Bayram va dam olish kunlari hamda xodimlarning ta'til/kasallik/sababli kunlari hisobotda kelmagan kun hisoblanmaydi</p>
+            <p class="text-muted mb-0">{{ t.holidays_subtitle }}</p>
         </div>
     </div>
 
@@ -19,28 +19,28 @@
             <div class="card border-0 shadow-sm rounded-3 mb-4">
                 <div class="card-header bg-white py-3 border-bottom">
                     <h5 class="card-title mb-0 fw-bold text-dark">
-                        <i class="fa-solid fa-star text-warning me-2"></i>Bayram / Dam olish kunini qo'shish
+                        <i class="fa-solid fa-star text-warning me-2"></i>{{ t.holiday_add_title }}
                     </h5>
                 </div>
                 <div class="card-body p-4">
                     <form method="post" action="{% url 'holiday_create' %}">
                         {% csrf_token %}
                         <div class="mb-3">
-                            <label class="form-label fw-semibold small text-secondary">Sana *</label>
+                            <label class="form-label fw-semibold small text-secondary">{{ t.date }} *</label>
                             {{ holiday_form.date }}
                         </div>
                         <div class="mb-3">
-                            <label class="form-label fw-semibold small text-secondary">Bayram nomi *</label>
+                            <label class="form-label fw-semibold small text-secondary">{{ t.holiday_name_label }}</label>
                             {{ holiday_form.name }}
                         </div>
                         <div class="form-check mb-3">
                             {{ holiday_form.is_recurring }}
                             <label class="form-check-label small" for="{{ holiday_form.is_recurring.id_for_label }}">
-                                Har yili takrorlanadi (masalan: 1-yanvar, 21-mart, 1-sentabr)
+                                {{ t.holiday_recurring_label }}
                             </label>
                         </div>
                         <button type="submit" class="btn btn-primary w-100">
-                            <i class="fa-solid fa-plus me-1"></i>Bayram kunini qo'shish
+                            <i class="fa-solid fa-plus me-1"></i>{{ t.holiday_add_btn }}
                         </button>
                     </form>
                 </div>
@@ -48,17 +48,17 @@
 
             <div class="card border-0 shadow-sm rounded-3">
                 <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
-                    <h6 class="card-title mb-0 fw-bold text-dark">Kiritilgan bayram kunlari</h6>
+                    <h6 class="card-title mb-0 fw-bold text-dark">{{ t.holiday_list_title }}</h6>
                     <span class="badge bg-primary rounded-pill">{{ holidays|length }}</span>
                 </div>
                 <div class="table-responsive">
                     <table class="table table-hover align-middle mb-0 small">
                         <thead class="table-light">
                             <tr>
-                                <th>Sana</th>
+                                <th>{{ t.date }}</th>
                                 <th>Nomi</th>
                                 <th class="text-center">Davriy</th>
-                                <th class="text-end">Amal</th>
+                                <th class="text-end">{{ t.actions }}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -84,7 +84,7 @@
                             </tr>
                             {% empty %}
                             <tr>
-                                <td colspan="4" class="text-center py-4 text-muted">Bayram kunlari kiritilmagan</td>
+                                <td colspan="4" class="text-center py-4 text-muted">{{ t.holiday_empty }}</td>
                             </tr>
                             {% endfor %}
                         </tbody>
@@ -98,18 +98,18 @@
             <div class="card border-0 shadow-sm rounded-3 mb-4">
                 <div class="card-header bg-white py-3 border-bottom">
                     <h5 class="card-title mb-0 fw-bold text-dark">
-                        <i class="fa-solid fa-suitcase-medical text-success me-2"></i>Xodim uchun ta'til / sababli kun qo'shish
+                        <i class="fa-solid fa-suitcase-medical text-success me-2"></i>{{ t.leave_add_title }}
                     </h5>
                 </div>
                 <div class="card-body p-4">
                     <form method="post" action="{% url 'leave_create' %}" class="row g-3">
                         {% csrf_token %}
                         <div class="col-md-6">
-                            <label class="form-label fw-semibold small text-secondary">Xodim *</label>
+                            <label class="form-label fw-semibold small text-secondary">{{ t.leave_employee_label }}</label>
                             {{ leave_form.employee }}
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label fw-semibold small text-secondary">Sabab turi *</label>
+                            <label class="form-label fw-semibold small text-secondary">{{ t.leave_type_label }}</label>
                             {{ leave_form.leave_type }}
                         </div>
                         <div class="col-md-6">
@@ -126,7 +126,7 @@
                         </div>
                         <div class="col-12">
                             <button type="submit" class="btn btn-success px-4">
-                                <i class="fa-solid fa-check me-1"></i>Saqlash
+                                <i class="fa-solid fa-check me-1"></i>{{ t.save }}
                             </button>
                         </div>
                     </form>
@@ -135,7 +135,7 @@
 
             <div class="card border-0 shadow-sm rounded-3">
                 <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
-                    <h6 class="card-title mb-0 fw-bold text-dark">Ta'til va sababli kunlar ro'yxati</h6>
+                    <h6 class="card-title mb-0 fw-bold text-dark">{{ t.leave_list_title }}</h6>
                     <span class="badge bg-success rounded-pill">{{ leaves|length }}</span>
                 </div>
                 <div class="table-responsive">
@@ -167,7 +167,7 @@
                             </tr>
                             {% empty %}
                             <tr>
-                                <td colspan="5" class="text-center py-4 text-muted">Ta'til yoki sababli kunlar kiritilmagan</td>
+                                <td colspan="5" class="text-center py-4 text-muted">{{ t.leave_empty }}</td>
                             </tr>
                             {% endfor %}
                         </tbody>

@@ -63,6 +63,12 @@ def build_pyinstaller_exe():
         "core.export_import_service",
         "core.telegram_service",
         "core.backup_service",
+        "core.audit_service",
+        "core.license_service",
+        "core.update_service",
+        "core.management",
+        "core.management.commands",
+        "core.management.commands.generate_license",
         "core.migrations",
         "core.migrations.0001_initial",
         "core.migrations.0002_userprofile",
@@ -73,6 +79,9 @@ def build_pyinstaller_exe():
         "core.migrations.0007_telegrambotsettings_send_photo",
         "core.migrations.0008_userprofile_must_change_password",
         "core.migrations.0009_backupsettings_holiday_organizationsettings_and_more",
+        "core.migrations.0010_licensesettings_employee_base_salary_and_more",
+        "core.migrations.0011_telegrambotsettings_notify_unknown_persons_and_more",
+        "core.migrations.0012_licensesettings_last_seen_at",
         "openpyxl",
         "reportlab",
         "reportlab.graphics.barcode",
@@ -116,6 +125,7 @@ def build_pyinstaller_exe():
         add_data.append(("seed_db.sqlite3", "."))
 
     version_file = BASE_DIR / "version_info.txt"
+    ico_file = BASE_DIR / "core" / "static" / "core" / "img" / "smart_control.ico"
 
     cmd = [
         sys.executable,
@@ -136,6 +146,8 @@ def build_pyinstaller_exe():
         "--collect-all",
         "reportlab",
     ]
+    if ico_file.exists():
+        cmd.extend(["--icon", str(ico_file)])
     if version_file.exists():
         cmd.extend(["--version-file", str(version_file)])
 

@@ -1,6 +1,7 @@
 """Ma'lumotlar modellari — Bo'lim, Xodim, Kirish/Chiqish jurnali."""
 
-from datetime import time as dt_time
+from datetime import datetime, time as dt_time, timedelta
+from django.conf import settings
 from django.db import models
 
 
@@ -21,6 +22,12 @@ class Department(models.Model):
 class WorkSchedule(models.Model):
     """Ish jadvali va smena sozlamalari (Ish vaqti, tushlik, kechikish chegarasi)."""
 
+    SHIFT_PATTERN_CHOICES = [
+        ("WEEKLY", "Haftalik (5/2, 6/1, ...)"),
+        ("ROT_2_2", "2/2 smena (2 ish, 2 dam)"),
+        ("ROT_1_3", "1/3 sutkali smena (1 ish, 3 dam)"),
+    ]
+
     name = models.CharField("Jadval nomi", max_length=100, unique=True)
     work_start = models.TimeField("Ish boshlanishi", default=dt_time(9, 0))
     work_end = models.TimeField("Ish tugashi", default=dt_time(18, 0))
@@ -35,6 +42,19 @@ class WorkSchedule(models.Model):
         help_text="Ish tugashiga qadar ruxsat etilgan daqiqa"
     )
     is_default = models.BooleanField("Asosiy standart jadval", default=False)
+    is_night_shift = models.BooleanField("Tungi smena (tundan tonggacha)", default=False)
+    shift_pattern = models.CharField(
+        "Smena tartibi",
+        max_length=20,
+        choices=SHIFT_PATTERN_CHOICES,
+        default="WEEKLY",
+    )
+    pattern_anchor_date = models.DateField(
+        "Smena boshlanish sanasi",
+        null=True,
+        blank=True,
+        help_text="2/2 yoki 1/3 sikl uchun birinchi ish kuni",
+    )
     work_days = models.CharField("Haftalik ish kunlari", max_length=20, default="0,1,2,3,4")
     description = models.CharField("Izoh", max_length=255, blank=True)
 
@@ -49,15 +69,20 @@ class WorkSchedule(models.Model):
     @property
     def total_work_hours(self) -> float:
         """Kungi rejadagi sof ish soati (tushlik ayirilgan)."""
-        from datetime import datetime
-        d = datetime(2026, 1, 1)
+        d = datetime(2026, 1, 1).date()
         ws = datetime.combine(d, self.work_start)
         we = datetime.combine(d, self.work_end)
+        if self.is_night_shift or we <= ws:
+            we += timedelta(days=1)
         ls = datetime.combine(d, self.lunch_start)
         le = datetime.combine(d, self.lunch_end)
+        if ls < ws:
+            ls += timedelta(days=1)
+        if le < ls:
+            le += timedelta(days=1)
         total = (we - ws).total_seconds()
         lunch = max(0, (le - ls).total_seconds())
-        return round((total - lunch) / 3600.0, 1)
+        return round(max(0, total - lunch) / 3600.0, 1)
 
     def get_work_weekdays(self) -> set:
         """Ishlanadigan hafta kunlari to'plamini qaytaradi (0=Du .. 6=Ya)."""
@@ -70,21 +95,45 @@ class WorkSchedule(models.Model):
                     days.add(val)
         return days or {0, 1, 2, 3, 4}
 
+    def is_working_day(self, d) -> bool:
+        """Berilgan sana ushbu jadval bo'yicha ish kunimi?"""
+        if self.shift_pattern == "ROT_2_2":
+            anchor = self.pattern_anchor_date or d.__class__(2026, 1, 1)
+            delta = (d - anchor).days
+            return (delta % 4) in (0, 1)
+        if self.shift_pattern == "ROT_1_3":
+            anchor = self.pattern_anchor_date or d.__class__(2026, 1, 1)
+            delta = (d - anchor).days
+            return (delta % 4) == 0
+        return d.weekday() in self.get_work_weekdays()
+
     @property
     def work_days_display(self) -> str:
+        night_suffix = " (Tungi)" if self.is_night_shift else ""
+        if self.shift_pattern == "ROT_2_2":
+            return f"2/2 smena{night_suffix}"
+        if self.shift_pattern == "ROT_1_3":
+            return f"1/3 sutka{night_suffix}"
         days = self.get_work_weekdays()
         if days == {0, 1, 2, 3, 4}:
-            return "5/2 (Du–Ju)"
-        if days == {0, 1, 2, 3, 4, 5}:
-            return "6/1 (Du–Sha)"
-        if days == {0, 1, 2, 3, 4, 5, 6}:
-            return "7/0 (Har kuni)"
-        names = ["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"]
-        return ", ".join(names[i] for i in sorted(days))
+            base = "5/2 (Du–Ju)"
+        elif days == {0, 1, 2, 3, 4, 5}:
+            base = "6/1 (Du–Sha)"
+        elif days == {0, 1, 2, 3, 4, 5, 6}:
+            base = "7/0 (Har kuni)"
+        else:
+            names = ["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"]
+            base = ", ".join(names[i] for i in sorted(days))
+        return f"{base}{night_suffix}"
 
 
 class Employee(models.Model):
     """Xodim profili va ish jadvali."""
+
+    SALARY_TYPE_CHOICES = [
+        ("MONTHLY", "Oylik maosh"),
+        ("HOURLY", "Soatbay maosh"),
+    ]
 
     tab_number = models.CharField(
         "Tabel raqami", max_length=20, unique=True, db_index=True,
@@ -124,6 +173,18 @@ class Employee(models.Model):
     )
     lunch_end = models.TimeField(
         "Tushlik tugashi", default=dt_time(14, 0),
+    )
+    salary_type = models.CharField(
+        "To'lov turi", max_length=15, choices=SALARY_TYPE_CHOICES, default="MONTHLY"
+    )
+    base_salary = models.DecimalField(
+        "Asosiy maosh / stavka (so'm)", max_digits=14, decimal_places=0, default=0
+    )
+    late_penalty_per_min = models.DecimalField(
+        "Kechikish jarimasi (so'm/daq)", max_digits=10, decimal_places=0, default=0
+    )
+    overtime_multiplier = models.DecimalField(
+        "Ortiqcha ish koeffitsienti", max_digits=4, decimal_places=2, default=1.5
     )
     created_at = models.DateTimeField("Yaratilgan", auto_now_add=True)
 
@@ -166,6 +227,35 @@ class Employee(models.Model):
     @property
     def effective_work_weekdays(self) -> set:
         return self.schedule.get_work_weekdays() if self.schedule else {0, 1, 2, 3, 4}
+
+    def is_working_day(self, d) -> bool:
+        """Berilgan sana xodim jadvali bo'yicha ish kunimi?"""
+        if self.schedule:
+            return self.schedule.is_working_day(d)
+        return d.weekday() in {0, 1, 2, 3, 4}
+
+    @property
+    def is_night_shift_employee(self) -> bool:
+        if self.schedule and self.schedule.is_night_shift:
+            return True
+        return self.effective_work_end <= self.effective_work_start
+
+    @property
+    def planned_daily_work_seconds(self) -> int:
+        d = datetime(2026, 1, 1).date()
+        ws = datetime.combine(d, self.effective_work_start)
+        we = datetime.combine(d, self.effective_work_end)
+        if self.is_night_shift_employee or we <= ws:
+            we += timedelta(days=1)
+        ls = datetime.combine(d, self.effective_lunch_start)
+        le = datetime.combine(d, self.effective_lunch_end)
+        if ls < ws:
+            ls += timedelta(days=1)
+        if le < ls:
+            le += timedelta(days=1)
+        total = (we - ws).total_seconds()
+        lunch = max(0, (le - ls).total_seconds())
+        return int(max(0, total - lunch))
 
 
 class TurnstileDevice(models.Model):
@@ -327,6 +417,7 @@ class TelegramBotSettings(models.Model):
     include_department = models.BooleanField("Bo'lim va lavozimni ko'rsatish", default=True)
     include_device = models.BooleanField("Turniket nomini ko'rsatish", default=True)
     send_photo = models.BooleanField("Xodim rasmini ham yuborish", default=True)
+    notify_unknown_persons = models.BooleanField("Noma'lum shaxslarni (begona yuz/karta) botga yuborish", default=True)
     sync_interval_seconds = models.PositiveIntegerField(
         "Turniketni tekshirish oralig'i (soniya)",
         default=15,
@@ -471,5 +562,98 @@ class BackupSettings(models.Model):
     def get_solo(cls) -> "BackupSettings":
         obj, _ = cls.objects.get_or_create(pk=1)
         return obj
+
+
+class AuditLog(models.Model):
+    """Tizimdagi barcha muhim amallar va o'zgarishlar auditi."""
+
+    ACTION_CHOICES = [
+        ("CREATE", "Yaratildi"),
+        ("UPDATE", "Tahrirlandi"),
+        ("DELETE", "O'chirildi"),
+        ("DOOR", "Eshik boshqaruvi"),
+        ("SECURITY", "Xavfsizlik / Kirish"),
+        ("BACKUP", "Zaxira nusxa"),
+        ("SYNC", "Sinxronizatsiya"),
+    ]
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="audit_logs",
+        verbose_name="Foydalanuvchi",
+    )
+    username = models.CharField("Login", max_length=150, blank=True, default="")
+    action = models.CharField("Amal turi", max_length=20, choices=ACTION_CHOICES, db_index=True)
+    model_name = models.CharField("Bo'lim / Model", max_length=80, blank=True, default="", db_index=True)
+    object_id = models.CharField("Obyekt ID", max_length=64, blank=True, default="")
+    object_repr = models.CharField("Obyekt", max_length=255, blank=True, default="")
+    details = models.TextField("Tafsilotlar", blank=True, default="")
+    ip_address = models.CharField("IP manzil", max_length=64, blank=True, default="")
+    created_at = models.DateTimeField("Vaqt", auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name = "Audit yozuvi"
+        verbose_name_plural = "Audit jurnali"
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"[{self.action}] {self.username or 'system'}: {self.object_repr or self.model_name}"
+
+
+class LicenseSettings(models.Model):
+    """Dastur litsenziyasi va HWID faollashtirish sozlamalari (singleton)."""
+
+    license_key = models.TextField("Litsenziya kaliti", blank=True, default="")
+    licensed_to = models.CharField("Kimga berilgan", max_length=200, blank=True, default="")
+    hwid = models.CharField("Qurilma kodi (HWID)", max_length=64, blank=True, default="")
+    installed_at = models.DateTimeField("O'rnatilgan vaqt", auto_now_add=True)
+    expires_at = models.DateField("Amal qilish muddati", null=True, blank=True)
+    max_employees = models.PositiveIntegerField("Maksimal xodimlar soni (0=cheksiz)", default=0)
+    is_active = models.BooleanField("Faollashtirilgan", default=False)
+    last_seen_at = models.DateTimeField("Oxirgi qayd etilgan vaqt", null=True, blank=True)
+    updated_at = models.DateTimeField("Yangilangan", auto_now=True)
+
+    class Meta:
+        verbose_name = "Litsenziya sozlamalari"
+        verbose_name_plural = "Litsenziya sozlamalari"
+
+    def __str__(self) -> str:
+        return f"Litsenziya ({'Faol' if self.is_active else 'Sinov / Nofaol'})"
+
+    @classmethod
+    def get_solo(cls) -> "LicenseSettings":
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+
+class UnknownAccessEvent(models.Model):
+    """Turniketdan o'tgan noma'lum shaxs (ro'yxatda yo'q yuz/karta) hodisalari."""
+
+    device = models.ForeignKey(
+        TurnstileDevice,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="unknown_events",
+        verbose_name="Turniket",
+    )
+    timestamp = models.DateTimeField("Vaqt", db_index=True)
+    event_minor = models.IntegerField("Hikvision minor kodi", default=0)
+    card_no = models.CharField("Karta / ID", max_length=80, blank=True, default="")
+    reason = models.CharField("Sabab", max_length=150, blank=True, default="")
+    picture_url = models.TextField("Rasm URL", blank=True, default="")
+    notified_telegram = models.BooleanField("Telegramga yuborildi", default=False)
+    created_at = models.DateTimeField("Yaratilgan", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Noma'lum shaxs hodisasi"
+        verbose_name_plural = "Noma'lum shaxslar hodisalari"
+        ordering = ["-timestamp"]
+
+    def __str__(self) -> str:
+        return f"Noma'lum shaxs ({self.reason or self.card_no or self.event_minor}) — {self.timestamp:%d.%m.%Y %H:%M:%S}"
 
 

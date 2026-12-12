@@ -42,6 +42,7 @@ class WorkScheduleForm(forms.ModelForm):
         fields = [
             "name", "work_start", "work_end", "lunch_start", "lunch_end",
             "late_tolerance_minutes", "early_leave_tolerance_minutes",
+            "is_night_shift", "shift_pattern", "pattern_anchor_date",
             "is_default", "description",
         ]
         widgets = {
@@ -52,17 +53,23 @@ class WorkScheduleForm(forms.ModelForm):
             "lunch_end": forms.TimeInput(attrs={"class": "form-control", "type": "time"}, format="%H:%M"),
             "late_tolerance_minutes": forms.NumberInput(attrs={"class": "form-control", "placeholder": "15"}),
             "early_leave_tolerance_minutes": forms.NumberInput(attrs={"class": "form-control", "placeholder": "15"}),
+            "is_night_shift": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "shift_pattern": forms.Select(attrs={"class": "form-select"}),
+            "pattern_anchor_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}, format="%Y-%m-%d"),
             "is_default": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "description": forms.TextInput(attrs={"class": "form-control", "placeholder": "Jadval haqida qisqacha izoh"}),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["shift_pattern"].required = False
         raw = (self.instance.work_days if self.instance and self.instance.pk else "0,1,2,3,4") or "0,1,2,3,4"
         self.fields["work_days_list"].initial = [x.strip() for x in raw.split(",") if x.strip()]
 
     def save(self, commit=True):
         obj = super().save(commit=False)
+        if not obj.shift_pattern:
+            obj.shift_pattern = "WEEKLY"
         selected = self.cleaned_data.get("work_days_list")
         if selected:
             obj.work_days = ",".join(sorted(set(selected), key=int))
@@ -74,12 +81,20 @@ class WorkScheduleForm(forms.ModelForm):
 
 
 class EmployeeForm(forms.ModelForm):
+    push_to_turnstiles = forms.BooleanField(
+        required=False,
+        initial=False,
+        label="Saqlangandan so'ng barcha faol turniketlarga yuborish",
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
+    )
+
     class Meta:
         model = Employee
         fields = [
             "tab_number", "full_name", "department", "schedule", "position",
             "phone", "card_uid", "photo", "is_active", "work_start", "work_end",
             "lunch_start", "lunch_end",
+            "salary_type", "base_salary", "late_penalty_per_min", "overtime_multiplier",
         ]
         widgets = {
             "tab_number": forms.TextInput(attrs={"class": "form-control", "placeholder": "001"}),
@@ -95,7 +110,30 @@ class EmployeeForm(forms.ModelForm):
             "work_end": forms.TimeInput(attrs={"class": "form-control", "type": "time"}, format="%H:%M"),
             "lunch_start": forms.TimeInput(attrs={"class": "form-control", "type": "time"}, format="%H:%M"),
             "lunch_end": forms.TimeInput(attrs={"class": "form-control", "type": "time"}, format="%H:%M"),
+            "salary_type": forms.Select(attrs={"class": "form-select"}),
+            "base_salary": forms.NumberInput(attrs={"class": "form-control", "min": "0", "step": "1000", "placeholder": "5000000"}),
+            "late_penalty_per_min": forms.NumberInput(attrs={"class": "form-control", "min": "0", "step": "100", "placeholder": "0"}),
+            "overtime_multiplier": forms.NumberInput(attrs={"class": "form-control", "min": "1", "max": "5", "step": "0.1", "placeholder": "1.5"}),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for fname in ("salary_type", "base_salary", "late_penalty_per_min", "overtime_multiplier"):
+            self.fields[fname].required = False
+
+    def save(self, commit=True):
+        obj = super().save(commit=False)
+        if not obj.salary_type:
+            obj.salary_type = "MONTHLY"
+        if obj.base_salary is None:
+            obj.base_salary = 0
+        if obj.late_penalty_per_min is None:
+            obj.late_penalty_per_min = 0
+        if obj.overtime_multiplier is None:
+            obj.overtime_multiplier = 1.5
+        if commit:
+            obj.save()
+        return obj
 
     def clean_photo(self):
         f = self.cleaned_data.get("photo")
@@ -260,6 +298,7 @@ class TelegramBotSettingsForm(forms.ModelForm):
             "include_department",
             "include_device",
             "send_photo",
+            "notify_unknown_persons",
             "sync_interval_seconds",
             "daily_report_enabled",
             "daily_report_time",
@@ -285,6 +324,7 @@ class TelegramBotSettingsForm(forms.ModelForm):
             "include_department": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "include_device": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "send_photo": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "notify_unknown_persons": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "sync_interval_seconds": forms.NumberInput(attrs={
                 "class": "form-control",
                 "min": 5,
@@ -315,7 +355,7 @@ class OrganizationSettingsForm(forms.ModelForm):
         model = OrganizationSettings
         fields = ["company_name", "logo", "address", "phone"]
         widgets = {
-            "company_name": forms.TextInput(attrs={"class": "form-control", "placeholder": "Masalan: Alfa Savdo MChJ"}),
+            "company_name": forms.TextInput(attrs={"class": "form-control", "placeholder": "Smart Control"}),
             "logo": forms.ClearableFileInput(attrs={"class": "form-control", "accept": ".png,.jpg,.jpeg,.webp,.svg"}),
             "address": forms.TextInput(attrs={"class": "form-control", "placeholder": "Toshkent sh., ..."}),
             "phone": forms.TextInput(attrs={"class": "form-control", "placeholder": "+998 71 000 00 00"}),

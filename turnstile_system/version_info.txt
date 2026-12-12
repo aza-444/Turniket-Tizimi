@@ -1,8 +1,8 @@
 # UTF-8
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(1, 0, 0, 0),
-    prodvers=(1, 0, 0, 0),
+    filevers=(2, 0, 0, 0),
+    prodvers=(2, 0, 0, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -18,12 +18,12 @@ VSVersionInfo(
           [
             StringStruct(u'CompanyName', u'Aziz B'),
             StringStruct(u'FileDescription', u'Smart Control — Aqlli Davomat va Kirish-Chiqish Tizimi'),
-            StringStruct(u'FileVersion', u'1.0.0.0'),
+            StringStruct(u'FileVersion', u'2.0.0.0'),
             StringStruct(u'InternalName', u'TurniketTizimi'),
             StringStruct(u'LegalCopyright', u'Copyright (c) 2026 Aziz B'),
             StringStruct(u'OriginalFilename', u'TurniketTizimi.exe'),
             StringStruct(u'ProductName', u'Smart Control'),
-            StringStruct(u'ProductVersion', u'1.0.0.0')
+            StringStruct(u'ProductVersion', u'2.0.0.0')
           ]
         )
       ]

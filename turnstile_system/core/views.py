@@ -22,6 +22,7 @@ from django.contrib.auth.models import User
 from .models import (
     Department, Employee, AccessLog, UserProfile, TurnstileDevice, WorkSchedule,
     TelegramBotSettings, OrganizationSettings, Holiday, EmployeeLeave, BackupSettings,
+    AuditLog, LicenseSettings,
 )
 from .forms import (
     EmployeeForm, DepartmentForm, AccessLogForm, UserCreateForm, UserEditForm,
@@ -41,6 +42,8 @@ from .hikvision_service import (
     sync_device_time,
     start_historical_backfill_async,
     get_backfill_status,
+    push_employee_to_all_turnstiles,
+    delete_employee_from_all_turnstiles,
 )
 from .attendance_calculator import (
     calculate_daily_attendance,
@@ -49,6 +52,9 @@ from .attendance_calculator import (
     get_local_date_range_bounds,
     get_holiday_dates_in_range,
     get_employee_leave_dates_map,
+    build_monthly_timesheet_t13,
+    build_daily_detail_report,
+    build_daily_matrix_report,
 )
 from .export_import_service import (
     export_report_to_excel,
@@ -56,6 +62,12 @@ from .export_import_service import (
     export_logs_to_excel,
     export_logs_to_pdf,
     import_logs_from_excel,
+    export_timesheet_t13_excel,
+    export_timesheet_t13_pdf,
+    export_daily_detail_report_excel,
+    export_daily_detail_report_pdf,
+    export_daily_matrix_report_excel,
+    export_daily_matrix_report_pdf,
 )
 from .telegram_service import (
     notify_access_logs_async,
@@ -63,12 +75,16 @@ from .telegram_service import (
     discover_telegram_chats,
     send_daily_summary_report,
     send_monthly_summary_report,
+    record_and_notify_unknown_event,
 )
 from .backup_service import (
     create_database_backup,
     get_effective_backup_dir,
     list_backup_files,
 )
+from .audit_service import record_audit
+from .license_service import get_current_license_status, activate_license_key
+from .update_service import APP_VERSION, check_for_updates
 
 
 # ╔═══════════════════════════════════════════════════════════╗
@@ -87,8 +103,9 @@ def dashboard(request):
     total_employees = len(active_emps)
 
     # Bugungi barcha loglarni bitta so'rovda yuklaymiz
+    start_today_dt, end_today_dt = get_local_date_range_bounds(today, today)
     today_logs = list(
-        AccessLog.objects.filter(timestamp__date=today)
+        AccessLog.objects.filter(timestamp__gte=start_today_dt, timestamp__lte=end_today_dt)
         .select_related("employee", "employee__department", "device")
         .order_by("timestamp")
     )
@@ -105,10 +122,38 @@ def dashboard(request):
     on_lunch_count = 0
     now_local_time = timezone.localtime(timezone.now()).time()
 
+    def _emp_modal_row(e, time_info="", note=""):
+        return {
+            "id": e.id,
+            "full_name": e.full_name,
+            "tab_number": e.tab_number,
+            "department": e.department_name,
+            "time_info": time_info,
+            "note": note,
+        }
+
+    dashboard_lists = {
+        "all": [_emp_modal_row(e, e.position or "—") for e in active_emps.values()],
+        "present": [],
+        "absent": [
+            _emp_modal_row(e, e.effective_work_start.strftime("%H:%M"))
+            for eid, e in active_emps.items()
+            if eid not in logs_by_emp
+        ],
+        "late": [],
+        "inside": [],
+        "lunch": [],
+    }
+
     for emp_id, emp_logs in logs_by_emp.items():
         emp = active_emps.get(emp_id) or emp_logs[0].employee
         first_log = emp_logs[0]
         last_log = emp_logs[-1]
+        first_local_str = timezone.localtime(first_log.timestamp).strftime("%H:%M")
+        last_local_str = timezone.localtime(last_log.timestamp).strftime("%H:%M")
+        dashboard_lists["present"].append(
+            _emp_modal_row(emp, f"{first_local_str} → {last_local_str}" if len(emp_logs) > 1 else first_local_str)
+        )
 
         # Kechikkanlar — birinchi kirish > ish boshlanishi + tolerans (< 14:00)
         kirish_logs = [l for l in emp_logs if l.action == "KIRISH"]
@@ -119,10 +164,17 @@ def dashboard(request):
             threshold_time = (datetime.combine(today, ws) + timedelta(minutes=tolerance_min)).time()
             if threshold_time < local_first.time() < time(14, 0):
                 late_count += 1
+                late_min = max(1, int((datetime.combine(today, local_first.time()) - datetime.combine(today, ws)).total_seconds() // 60))
+                dashboard_lists["late"].append(
+                    _emp_modal_row(emp, local_first.strftime("%H:%M"), f"+{late_min} daq")
+                )
 
         # Hozir binoda yoki Tushlikda
         if last_log.action == "KIRISH":
             currently_inside += 1
+            dashboard_lists["inside"].append(
+                _emp_modal_row(emp, last_local_str, "Binoda")
+            )
         elif last_log.action == "CHIQISH":
             ls = emp.effective_lunch_start
             le = emp.effective_lunch_end
@@ -130,6 +182,9 @@ def dashboard(request):
             lunch_window_end = (datetime.combine(today, le) + timedelta(minutes=45)).time()
             if ls <= last_t <= le and ls <= now_local_time <= lunch_window_end:
                 on_lunch_count += 1
+                dashboard_lists["lunch"].append(
+                    _emp_modal_row(emp, last_local_str, "Tushlik")
+                )
 
     # So'nggi 15 ta yozuv
     recent_logs = (
@@ -174,6 +229,7 @@ def dashboard(request):
         "on_lunch_count": on_lunch_count,
         "recent_logs": recent_logs,
         "week_stats": json.dumps(week_stats),
+        "dashboard_lists_json": json.dumps(dashboard_lists, ensure_ascii=False),
         "current_page": "dashboard",
     })
 
@@ -226,7 +282,13 @@ def employee_create(request):
     if request.method == "POST":
         form = EmployeeForm(request.POST, request.FILES)
         if form.is_valid():
-            form.save()
+            emp = form.save()
+            record_audit(request, "CREATE", "Employee", emp, f"Tabel № {emp.tab_number}")
+            if form.cleaned_data.get("push_to_turnstiles"):
+                push_res = push_employee_to_all_turnstiles(emp)
+                record_audit(request, "SYNC", "TurnstileSync", emp, f"Turniketlarga yuborildi: {push_res['success']}/{push_res['total']}")
+                if push_res["total"] > 0:
+                    messages.info(request, f"Turniketlarga sinxronizatsiya: {push_res['success']}/{push_res['total']} ta qurilmaga yuborildi.")
             messages.success(request, "Xodim muvaffaqiyatli qo'shildi!")
             return redirect("employee_list")
     else:
@@ -246,7 +308,13 @@ def employee_edit(request, pk):
     if request.method == "POST":
         form = EmployeeForm(request.POST, request.FILES, instance=employee)
         if form.is_valid():
-            form.save()
+            emp = form.save()
+            record_audit(request, "UPDATE", "Employee", emp, f"Tabel № {emp.tab_number}")
+            if form.cleaned_data.get("push_to_turnstiles"):
+                push_res = push_employee_to_all_turnstiles(emp)
+                record_audit(request, "SYNC", "TurnstileSync", emp, f"Turniketlarda yangilandi: {push_res['success']}/{push_res['total']}")
+                if push_res["total"] > 0:
+                    messages.info(request, f"Turniketlarda yangilandi: {push_res['success']}/{push_res['total']} ta qurilma.")
             messages.success(request, "Xodim ma'lumotlari yangilandi!")
             return redirect("employee_detail", pk=pk)
     else:
@@ -263,12 +331,41 @@ def employee_edit(request, pk):
 @hr_required
 @require_POST
 def employee_delete(request, pk):
-    """Xodimni o'chirish."""
+    """Xodimni o'chirish (ixtiyoriy ravishda turniketlardan ham)."""
     employee = get_object_or_404(Employee, pk=pk)
     name = employee.full_name
+    tab_no = employee.tab_number
+    obj_id = str(employee.pk)
+    if request.POST.get("delete_from_turnstiles") == "on":
+        del_res = delete_employee_from_all_turnstiles(tab_no)
+        record_audit(request, "SYNC", "TurnstileDelete", object_id=obj_id, object_repr=name, details=f"Turniketlardan o'chirildi: {del_res['success']}/{del_res['total']}")
     employee.delete()
+    record_audit(request, "DELETE", "Employee", object_id=obj_id, object_repr=name, details=f"Tabel № {tab_no}")
     messages.success(request, f"«{name}» o'chirildi!")
     return redirect("employee_list")
+
+
+@hr_required
+@require_POST
+def employee_push_turnstiles_view(request, pk):
+    """Xodim profili, kartasi va yuz rasmini barcha faol turniketlarga yuborish."""
+    employee = get_object_or_404(Employee, pk=pk)
+    res = push_employee_to_all_turnstiles(employee)
+    record_audit(
+        request,
+        "SYNC",
+        "EmployeeTurnstilePush",
+        employee,
+        f"Muvaffaqiyatli: {res['success']}/{res['total']}",
+    )
+    if res["total"] == 0:
+        messages.warning(request, "Faol turniket qurilmalari topilmadi.")
+    elif res["failed"] == 0:
+        messages.success(request, f"«{employee.full_name}» barcha {res['total']} ta turniketga muvaffaqiyatli yuborildi!")
+    else:
+        errs = "; ".join(f"{d['device']}: {d['error']}" for d in res["details"] if d.get("error"))
+        messages.warning(request, f"Yuborildi: {res['success']}/{res['total']}. Xatolar: {errs}")
+    return redirect("employee_detail", pk=pk)
 
 
 @login_required
@@ -304,9 +401,21 @@ def employee_detail(request, pk):
         ld = timezone.localtime(l.timestamp).date()
         logs_by_day.setdefault(ld, []).append(l)
 
+    lang = request.session.get("lang", "uz")
+    w_names = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"] if lang == "ru" else ["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"]
+
     daily_history = []
     for d in sorted(logs_by_day.keys(), reverse=True):
-        daily_history.append(_compute_daily_metrics_from_logs(employee, d, logs_by_day[d]))
+        m = _compute_daily_metrics_from_logs(employee, d, logs_by_day[d])
+        ws_sec = int(m.get("worked_seconds", 0) or 0)
+        wh, wm = ws_sec // 3600, (ws_sec % 3600) // 60
+        m["worked_hours_localized"] = f"{wh} ч {wm} мин" if lang == "ru" else m["worked_hours_str"]
+        m["weekday_localized"] = w_names[d.weekday()]
+        daily_history.append(m)
+
+    d_sec = int(day_att.get("worked_seconds", 0) or 0)
+    dh, dm = d_sec // 3600, (d_sec % 3600) // 60
+    day_worked_localized = f"{dh} ч {dm} мин" if lang == "ru" else day_att["worked_hours_str"]
 
     attendance_days = len(logs_by_day)
 
@@ -316,7 +425,7 @@ def employee_detail(request, pk):
         "selected_date": selected_date,
         "first_entry": day_att["first_entry"],
         "last_exit": day_att["last_exit"],
-        "total_hours": day_att["worked_hours_str"],
+        "total_hours": day_worked_localized,
         "is_late": day_att["is_late"],
         "late_minutes": day_att["late_minutes"],
         "early_leave": day_att["early_leave"],
@@ -385,6 +494,15 @@ def scan_card(request):
                 is_active=True,
             )
         else:
+            record_and_notify_unknown_event(
+                device=None,
+                event_dt=timezone.now(),
+                event_minor=8,
+                card_no=card_uid,
+                reason="Turniket Monitor: Ro'yxatda yo'q karta",
+                notify=True,
+                enforce_recency=False,
+            )
             return JsonResponse({
                 "success": False,
                 "error": "Bu karta yoki tabel raqami tizimda topilmadi",
@@ -719,6 +837,7 @@ def attendance_add(request, pk):
         log.employee = employee
         log.is_manual = True
         log.save()
+        record_audit(request, "CREATE", "AccessLog", log, f"{employee.full_name} — {log.action} ({log.timestamp:%d.%m.%Y %H:%M})")
         notify_access_logs_async([log], enforce_recency=False)
         messages.success(request, "Yozuv muvaffaqiyatli qo'shildi!")
     else:
@@ -747,6 +866,7 @@ def attendance_update(request, pk, log_id):
             log.note = note
             log.is_manual = True
             log.save()
+            record_audit(request, "UPDATE", "AccessLog", log, f"{employee.full_name} — {action} ({timestamp_str})")
             messages.success(request, "Yozuv yangilandi!")
         except ValueError:
             messages.error(request, "Noto'g'ri vaqt formati!")
@@ -763,7 +883,10 @@ def attendance_delete_log(request, pk, log_id):
     employee = get_object_or_404(Employee, pk=pk)
     log = get_object_or_404(AccessLog, pk=log_id, employee=employee)
     redirect_date = request.POST.get("redirect_date", timezone.localtime(log.timestamp).date().isoformat())
+    obj_id = str(log.pk)
+    rep = f"{employee.full_name} — {log.action}"
     log.delete()
+    record_audit(request, "DELETE", "AccessLog", object_id=obj_id, object_repr=rep, details=f"Sana: {redirect_date}")
     messages.success(request, "Yozuv o'chirildi!")
     return redirect(f"/attendance/{pk}/edit/?date={redirect_date}")
 
@@ -779,6 +902,9 @@ def _build_report_context(request):
     department_id = request.GET.get("department", "")
     query = request.GET.get("q", "").strip()
     status_filter = request.GET.get("status", "").strip().lower()
+    report_type = request.GET.get("report_type", "summary").strip().lower()
+    if report_type not in ("summary", "daily_detail", "daily_matrix", "late_absent"):
+        report_type = "summary"
 
     today = timezone.localtime(timezone.now()).date()
 
@@ -822,10 +948,11 @@ def _build_report_context(request):
         )
 
     # Barcha xodimlar loglarini bitta tezkor SQL so'rov bilan lokal vaqt chegarasida yuklaymiz
+    # (+1 kun tungi smena ertalabki chiqishlarini qamrab olish uchun)
     emp_ids = [e.id for e in employees]
     logs_by_emp = {eid: [] for eid in emp_ids}
     if emp_ids and effective_end >= start_date:
-        start_dt, end_dt = get_local_date_range_bounds(start_date, effective_end)
+        start_dt, end_dt = get_local_date_range_bounds(start_date, effective_end + timedelta(days=1))
         all_logs = (
             AccessLog.objects.filter(
                 employee_id__in=emp_ids,
@@ -854,7 +981,35 @@ def _build_report_context(request):
             continue
         if status_filter == "absent" and rep["work_days"] > 0:
             continue
+        if status_filter == "late" and rep["late_days"] == 0:
+            continue
+        if status_filter == "early_leave" and rep["early_leave_days"] == 0:
+            continue
         report_data.append(rep)
+
+    daily_rows = []
+    matrix_data = {"days": [], "truncated": False, "rows": []}
+    if report_type in ("daily_detail", "late_absent"):
+        daily_rows = build_daily_detail_report(
+            employees,
+            start_date,
+            end_date,
+            logs_by_emp=logs_by_emp,
+            holiday_dates=holidays,
+            leaves_map=leaves_map,
+            status_filter=status_filter,
+            discipline_only=(report_type == "late_absent"),
+        )
+    elif report_type == "daily_matrix":
+        matrix_data = build_daily_matrix_report(
+            employees,
+            start_date,
+            end_date,
+            logs_by_emp=logs_by_emp,
+            holiday_dates=holidays,
+            leaves_map=leaves_map,
+            status_filter=status_filter,
+        )
 
     # Umumiy yig'indi ko'rsatkichlar
     total_present_emps = sum(1 for r in report_data if r["work_days"] > 0)
@@ -867,7 +1022,10 @@ def _build_report_context(request):
     company_name = org.company_name if org else ""
 
     return {
+        "report_type": report_type,
         "report_data": report_data,
+        "daily_rows": daily_rows,
+        "matrix_data": matrix_data,
         "start_date": start_date,
         "end_date": end_date,
         "total_work_days": total_work_days,
@@ -885,11 +1043,17 @@ def _build_report_context(request):
 
 @hr_required
 def reports(request):
-    """Davomat hisoboti — sana oralig'i, bo'lim va xodim qidiruvi bo'yicha."""
+    """Davomat hisoboti — sana oralig'i, bo'lim, xodim va hisobot varianti bo'yicha."""
     ctx = _build_report_context(request)
     departments = Department.objects.all()
+    daily_page_obj = None
+    if ctx["report_type"] in ("daily_detail", "late_absent"):
+        paginator = Paginator(ctx["daily_rows"], 100)
+        daily_page_obj = paginator.get_page(request.GET.get("page"))
+
     ctx.update({
         "departments": departments,
+        "daily_page_obj": daily_page_obj,
         "available_dates_json": _get_available_log_dates_json(),
         "current_page": "reports",
     })
@@ -898,8 +1062,29 @@ def reports(request):
 
 @hr_required
 def reports_export_excel(request):
-    """Davomat hisobotini Excel (.xlsx) formatda yuklab olish."""
+    """Davomat hisobotini tanlangan variant bo'yicha Excel (.xlsx) formatda yuklab olish."""
     ctx = _build_report_context(request)
+    rt = ctx["report_type"]
+    if rt in ("daily_detail", "late_absent"):
+        title = "Intizom hisoboti (Kechikish va kelmaganlar)" if rt == "late_absent" else "Kunlik kirish-chiqish batafsil hisoboti"
+        prefix = "intizom_hisobot" if rt == "late_absent" else "kunlik_kirish_chiqish"
+        return export_daily_detail_report_excel(
+            ctx["daily_rows"],
+            ctx["start_date"],
+            ctx["end_date"],
+            department_name=ctx["department_name"],
+            company_name=ctx["company_name"],
+            title=title,
+            filename_prefix=prefix,
+        )
+    if rt == "daily_matrix":
+        return export_daily_matrix_report_excel(
+            ctx["matrix_data"],
+            ctx["start_date"],
+            ctx["end_date"],
+            department_name=ctx["department_name"],
+            company_name=ctx["company_name"],
+        )
     return export_report_to_excel(
         ctx["report_data"],
         ctx["start_date"],
@@ -912,8 +1097,29 @@ def reports_export_excel(request):
 
 @hr_required
 def reports_export_pdf(request):
-    """Davomat hisobotini PDF (.pdf) formatda yuklab olish."""
+    """Davomat hisobotini tanlangan variant bo'yicha PDF (.pdf) formatda yuklab olish."""
     ctx = _build_report_context(request)
+    rt = ctx["report_type"]
+    if rt in ("daily_detail", "late_absent"):
+        title = "Intizom hisoboti (Kechikish va kelmaganlar)" if rt == "late_absent" else "Kunlik kirish-chiqish batafsil hisoboti"
+        prefix = "intizom_hisobot" if rt == "late_absent" else "kunlik_kirish_chiqish"
+        return export_daily_detail_report_pdf(
+            ctx["daily_rows"],
+            ctx["start_date"],
+            ctx["end_date"],
+            department_name=ctx["department_name"],
+            company_name=ctx["company_name"],
+            title=title,
+            filename_prefix=prefix,
+        )
+    if rt == "daily_matrix":
+        return export_daily_matrix_report_pdf(
+            ctx["matrix_data"],
+            ctx["start_date"],
+            ctx["end_date"],
+            department_name=ctx["department_name"],
+            company_name=ctx["company_name"],
+        )
     return export_report_to_pdf(
         ctx["report_data"],
         ctx["start_date"],
@@ -1133,6 +1339,7 @@ def user_login(request):
         if user is not None:
             if user.is_active:
                 login(request, user)
+                record_audit(request, "SECURITY", "Auth", user, "Tizimga muvaffaqiyatli kirdi")
                 profile, _ = UserProfile.objects.get_or_create(user=user)
                 is_admin_default = (user.is_superuser or profile.is_admin) and (
                     user.check_password("admin123") or profile.must_change_password
@@ -1185,6 +1392,7 @@ def change_password_view(request):
             update_session_auth_hash(request, request.user)
             profile.must_change_password = False
             profile.save(update_fields=["must_change_password"])
+            record_audit(request, "SECURITY", "UserPassword", request.user, "Parol yangilandi")
             messages.success(request, "Parolingiz muvaffaqiyatli yangilandi!")
             return redirect("dashboard")
 
@@ -1230,6 +1438,7 @@ def user_create(request):
             profile, _ = UserProfile.objects.get_or_create(user=user)
             profile.role = role
             profile.save()
+            record_audit(request, "CREATE", "User", user, f"Rol: {profile.get_role_display()}")
 
             messages.success(request, f"«{user.username}» foydalanuvchisi ({profile.get_role_display()}) yaratildi!")
             return redirect("user_list")
@@ -1262,6 +1471,7 @@ def user_edit(request, pk):
 
             target_profile.role = form.cleaned_data["role"]
             target_profile.save()
+            record_audit(request, "UPDATE", "User", user, f"Rol: {target_profile.get_role_display()}")
 
             messages.success(request, f"«{user.username}» ma'lumotlari va roli yangilandi!")
             return redirect("user_list")
@@ -1289,7 +1499,9 @@ def user_delete(request, pk):
         return redirect("user_list")
 
     username = target_user.username
+    uid = str(target_user.pk)
     target_user.delete()
+    record_audit(request, "DELETE", "User", object_id=uid, object_repr=username, details="Foydalanuvchi o'chirildi")
     messages.success(request, f"«{username}» foydalanuvchisi o'chirildi!")
     return redirect("user_list")
 
@@ -1439,6 +1651,7 @@ def turnstile_remote_control_view(request, pk):
     cmd = request.POST.get("cmd", "open").strip()
 
     ok, msg = remote_door_control(device, cmd)
+    record_audit(request, "DOOR", "TurnstileDevice", device, f"Buyruq: {cmd} | Natija: {'OK' if ok else msg}")
 
     if request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.content_type == "application/json":
         return JsonResponse({"success": ok, "message": msg, "device": device.name})
@@ -1914,6 +2127,7 @@ def backup_run_now_view(request):
         cfg.save(update_fields=["backup_dir", "updated_at"])
     send_tg = request.POST.get("send_to_telegram") == "on" if "send_to_telegram" in request.POST else None
     ok, msg, _ = create_database_backup(cfg, send_telegram=send_tg)
+    record_audit(request, "BACKUP", "DatabaseBackup", cfg, msg)
     if ok:
         messages.success(request, msg)
     else:
@@ -1946,6 +2160,206 @@ def backup_delete_view(request, filename):
     else:
         messages.error(request, "Fayl topilmadi.")
     return redirect("backup_settings")
+
+
+# ╔═══════════════════════════════════════════════════════════╗
+# ║      T-13 TABEL, AUDIT JURNALI, LITSENZIYA, YANGILASH      ║
+# ╚═══════════════════════════════════════════════════════════╝
+
+def _build_t13_context(request):
+    today = timezone.localtime(timezone.now()).date()
+    lang = request.session.get("lang", "uz")
+
+    req_year = request.GET.get("year", "").strip()
+    req_month_num = request.GET.get("month_num", "").strip()
+    if req_year.isdigit() and req_month_num.isdigit():
+        y_val, m_val = int(req_year), int(req_month_num)
+        if 1 <= m_val <= 12 and 2000 <= y_val <= 2100:
+            year, month = y_val, m_val
+            month_str = f"{year:04d}-{month:02d}"
+        else:
+            year, month = today.year, today.month
+            month_str = f"{year:04d}-{month:02d}"
+    else:
+        month_str = request.GET.get("month", f"{today.year:04d}-{today.month:02d}").strip()
+        try:
+            parts = month_str.split("-")
+            year, month = int(parts[0]), int(parts[1])
+            if not (1 <= month <= 12 and 2000 <= year <= 2100):
+                raise ValueError
+        except (ValueError, IndexError):
+            year, month = today.year, today.month
+            month_str = f"{year:04d}-{month:02d}"
+
+    dept_id = request.GET.get("department", "").strip()
+    q = request.GET.get("q", "").strip()
+
+    emps = Employee.objects.filter(is_active=True).select_related("department", "schedule").order_by("full_name")
+    dept_name = "Все отделы" if lang == "ru" else "Barcha bo'limlar"
+    if dept_id.isdigit():
+        emps = emps.filter(department_id=int(dept_id))
+        d_obj = Department.objects.filter(pk=int(dept_id)).first()
+        if d_obj:
+            dept_name = d_obj.name
+    if q:
+        emps = emps.filter(Q(full_name__icontains=q) | Q(tab_number__icontains=q))
+
+    t13_data = build_monthly_timesheet_t13(emps, year, month, lang=lang)
+    month_names = (
+        ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
+        if lang == "ru"
+        else ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"]
+    )
+    month_choices = [(idx + 1, name) for idx, name in enumerate(month_names)]
+    year_choices = list(range(today.year - 2, today.year + 2))
+
+    return {
+        "t13": t13_data,
+        "month_str": month_str,
+        "selected_year": year,
+        "selected_month_num": month,
+        "month_choices": month_choices,
+        "year_choices": year_choices,
+        "selected_department": dept_id,
+        "dept_name": dept_name,
+        "query": q,
+        "departments": Department.objects.all().order_by("name"),
+        "current_page": "timesheet_t13",
+    }
+
+
+@hr_required
+def timesheet_t13_view(request):
+    """Oylik buxgalteriya T-13 tabel va ish haqi hisob-kitobi."""
+    ctx = _build_t13_context(request)
+    return render(request, "core/timesheet_t13.html", ctx)
+
+
+@hr_required
+@require_POST
+def timesheet_t13_update_salary_view(request, pk):
+    """T-13 jadvalidan chiqmasdan xodimning maosh/jarima/OT stavkasini tezkor yangilash."""
+    emp = get_object_or_404(Employee, pk=pk)
+    salary_type = request.POST.get("salary_type", emp.salary_type).strip()
+    if salary_type in ("MONTHLY", "HOURLY"):
+        emp.salary_type = salary_type
+    try:
+        emp.base_salary = max(0, int(float(request.POST.get("base_salary") or 0)))
+    except ValueError:
+        pass
+    try:
+        emp.late_penalty_per_min = max(0, int(float(request.POST.get("late_penalty_per_min") or 0)))
+    except ValueError:
+        pass
+    try:
+        emp.overtime_multiplier = max(1.0, min(5.0, float(request.POST.get("overtime_multiplier") or 1.5)))
+    except ValueError:
+        pass
+    emp.save(update_fields=["salary_type", "base_salary", "late_penalty_per_min", "overtime_multiplier"])
+    record_audit(
+        request,
+        "UPDATE",
+        "EmployeeSalary",
+        emp,
+        f"{emp.salary_type}: {emp.base_salary} so'm, jarima: {emp.late_penalty_per_min}/daq, OT: {emp.overtime_multiplier}x",
+    )
+    messages.success(request, f"«{emp.full_name}» maosh sozlamalari yangilandi!")
+
+    month_str = request.POST.get("month", "")
+    dept_id = request.POST.get("department", "")
+    q = request.POST.get("q", "")
+    return redirect(f"/reports/timesheet-t13/?month={month_str}&department={dept_id}&q={q}")
+
+
+@hr_required
+def timesheet_t13_export_excel(request):
+    """Oylik T-13 tabel va maosh jadvalini Excel faylga eksport qiladi."""
+    ctx = _build_t13_context(request)
+    return export_timesheet_t13_excel(ctx["t13"], dept_name=ctx["dept_name"])
+
+
+@hr_required
+def timesheet_t13_export_pdf(request):
+    """Oylik T-13 tabelni PDF faylga eksport qiladi."""
+    ctx = _build_t13_context(request)
+    return export_timesheet_t13_pdf(ctx["t13"], dept_name=ctx["dept_name"])
+
+
+@admin_required
+def audit_log_list_view(request):
+    """Tizimdagi barcha muhim amallar va o'zgarishlar auditi."""
+    qs = AuditLog.objects.select_related("user").all()
+    action = request.GET.get("action", "").strip()
+    q = request.GET.get("q", "").strip()
+    date_str = request.GET.get("date", "").strip()
+
+    if action:
+        qs = qs.filter(action=action)
+    if q:
+        qs = qs.filter(
+            Q(username__icontains=q)
+            | Q(object_repr__icontains=q)
+            | Q(details__icontains=q)
+            | Q(model_name__icontains=q)
+        )
+    if date_str:
+        try:
+            filter_d = date.fromisoformat(date_str)
+            sdt, edt = get_local_date_range_bounds(filter_d, filter_d)
+            qs = qs.filter(created_at__gte=sdt, created_at__lte=edt)
+        except ValueError:
+            pass
+
+    paginator = Paginator(qs, 50)
+    page_obj = paginator.get_page(request.GET.get("page"))
+
+    return render(request, "core/audit_logs.html", {
+        "page_obj": page_obj,
+        "action_choices": AuditLog.ACTION_CHOICES,
+        "selected_action": action,
+        "query": q,
+        "selected_date": date_str,
+        "current_page": "audit_logs",
+    })
+
+
+@login_required
+def license_settings_view(request):
+    """Dastur litsenziyasi holati, HWID ko'rish va kalit orqali faollashtirish."""
+    if request.method == "POST":
+        key = request.POST.get("license_key", "").strip()
+        ok, msg, payload = activate_license_key(key)
+        record_audit(
+            request,
+            "SECURITY",
+            "LicenseActivation",
+            details=f"Natija: {'OK' if ok else msg} | To: {payload.get('to', '')}",
+        )
+        if ok:
+            messages.success(request, msg)
+            return redirect("license_settings")
+        messages.error(request, msg)
+
+    status = get_current_license_status()
+    lic_obj = LicenseSettings.get_solo()
+    return render(request, "core/license_settings.html", {
+        "license_status": status,
+        "license_obj": lic_obj,
+        "current_page": "license_settings",
+    })
+
+
+@admin_required
+def system_update_view(request):
+    """Dastur versiyasi va GitHub Releases orqali yangilanishlarni tekshirish."""
+    update_info = None
+    if request.method == "POST" or request.GET.get("check") == "1":
+        update_info = check_for_updates()
+    return render(request, "core/system_update.html", {
+        "app_version": APP_VERSION,
+        "update_info": update_info,
+        "current_page": "system_update",
+    })
 
 
 

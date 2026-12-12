@@ -10,6 +10,9 @@ from .models import (
     Holiday,
     EmployeeLeave,
     BackupSettings,
+    AuditLog,
+    LicenseSettings,
+    UnknownAccessEvent,
 )
 
 
@@ -69,3 +72,21 @@ class EmployeeLeaveAdmin(admin.ModelAdmin):
 @admin.register(BackupSettings)
 class BackupSettingsAdmin(admin.ModelAdmin):
     list_display = ["is_enabled", "backup_dir", "backup_time", "keep_count", "last_backup_at"]
+
+
+@admin.register(AuditLog)
+class AuditLogAdmin(admin.ModelAdmin):
+    list_display = ["created_at", "username", "action", "model_name", "object_repr", "ip_address"]
+    list_filter = ["action", "model_name"]
+    search_fields = ["username", "object_repr", "details"]
+
+
+@admin.register(LicenseSettings)
+class LicenseSettingsAdmin(admin.ModelAdmin):
+    list_display = ["licensed_to", "hwid", "is_active", "expires_at", "max_employees", "installed_at"]
+
+
+@admin.register(UnknownAccessEvent)
+class UnknownAccessEventAdmin(admin.ModelAdmin):
+    list_display = ["timestamp", "device", "reason", "card_no", "event_minor", "notified_telegram"]
+    list_filter = ["notified_telegram", "device"]
