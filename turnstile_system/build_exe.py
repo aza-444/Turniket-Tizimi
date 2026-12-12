@@ -3,8 +3,11 @@ Turniket Tizimi uchun tayyor mustaqil .exe va o'rnatuvchi (Setup.exe) yig'ish sk
 Ishlatish: python build_exe.py
 """
 
+import ctypes
+import ctypes.wintypes as wt
 import os
 import sqlite3
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -164,6 +167,121 @@ def build_pyinstaller_exe():
     print(f"[OK] Tayyor .exe yaratildi: {exe_path} ({exe_path.stat().st_size // (1024 * 1024)} MB)")
 
 
+def set_exe_icon(exe_path: Path, ico_path: Path) -> bool:
+    """Windows .exe (jumladan IExpress Setup.exe) ikonasini Smart Control ikonasiga almashtiradi."""
+    if os.name != "nt" or not exe_path.exists() or not ico_path.exists():
+        return False
+
+    ico_bytes = ico_path.read_bytes()
+    if len(ico_bytes) < 6:
+        raise ValueError("ICO fayli buzilgan yoki juda kichik.")
+
+    _res, ico_type, count = struct.unpack_from("<HHH", ico_bytes, 0)
+    if ico_type != 1 or count <= 0:
+        raise ValueError("Noto'g'ri ICO formati.")
+
+    icon_entries = []
+    grp_entries = []
+    for idx in range(count):
+        w, h, color_cnt, res_b, planes, bit_cnt, size, offset = struct.unpack_from(
+            "<BBBBHHII", ico_bytes, 6 + idx * 16
+        )
+        img_data = ico_bytes[offset : offset + size]
+        icon_id = idx + 1
+        icon_entries.append((icon_id, img_data))
+        grp_entries.append(
+            struct.pack("<BBBBHHIH", w, h, color_cnt, res_b, planes, bit_cnt, size, icon_id)
+        )
+
+    grp_bytes = struct.pack("<HHH", 0, 1, count) + b"".join(grp_entries)
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    EnumNamesCB = ctypes.WINFUNCTYPE(wt.BOOL, wt.HMODULE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+    EnumLangsCB = ctypes.WINFUNCTYPE(wt.BOOL, wt.HMODULE, ctypes.c_void_p, ctypes.c_void_p, wt.WORD, ctypes.c_void_p)
+
+    k32.LoadLibraryExW.argtypes = [wt.LPCWSTR, wt.HANDLE, wt.DWORD]
+    k32.LoadLibraryExW.restype = wt.HMODULE
+    k32.FreeLibrary.argtypes = [wt.HMODULE]
+    k32.FreeLibrary.restype = wt.BOOL
+    k32.EnumResourceNamesW.argtypes = [wt.HMODULE, ctypes.c_void_p, EnumNamesCB, ctypes.c_void_p]
+    k32.EnumResourceNamesW.restype = wt.BOOL
+    k32.EnumResourceLanguagesW.argtypes = [wt.HMODULE, ctypes.c_void_p, ctypes.c_void_p, EnumLangsCB, ctypes.c_void_p]
+    k32.EnumResourceLanguagesW.restype = wt.BOOL
+    k32.BeginUpdateResourceW.argtypes = [wt.LPCWSTR, wt.BOOL]
+    k32.BeginUpdateResourceW.restype = wt.HANDLE
+    k32.UpdateResourceW.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_void_p, wt.WORD, ctypes.c_void_p, wt.DWORD]
+    k32.UpdateResourceW.restype = wt.BOOL
+    k32.EndUpdateResourceW.argtypes = [wt.HANDLE, wt.BOOL]
+    k32.EndUpdateResourceW.restype = wt.BOOL
+
+    def _res_arg(val):
+        if isinstance(val, int):
+            return ctypes.c_void_p(val)
+        return ctypes.cast(ctypes.c_wchar_p(str(val)), ctypes.c_void_p)
+
+    existing_resources = []
+    hmod = k32.LoadLibraryExW(str(exe_path), None, 2)  # LOAD_LIBRARY_AS_DATAFILE
+    if not hmod:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    try:
+        for res_type in (14, 3):  # RT_GROUP_ICON=14, RT_ICON=3
+            names_found = []
+
+            def _on_name(_hm, _t, name_ptr, _lp):
+                if name_ptr is not None and int(name_ptr) < 0x10000:
+                    names_found.append(int(name_ptr))
+                elif name_ptr:
+                    names_found.append(ctypes.wstring_at(name_ptr))
+                return True
+
+            cb_names = EnumNamesCB(_on_name)
+            k32.EnumResourceNamesW(hmod, ctypes.c_void_p(res_type), cb_names, None)
+
+            for rname in names_found:
+                langs_found = []
+
+                def _on_lang(_hm, _t, _n, lang_id, _lp):
+                    langs_found.append(int(lang_id))
+                    return True
+
+                cb_langs = EnumLangsCB(_on_lang)
+                k32.EnumResourceLanguagesW(hmod, ctypes.c_void_p(res_type), _res_arg(rname), cb_langs, None)
+                if not langs_found:
+                    langs_found.append(0x0409)
+                for lid in langs_found:
+                    existing_resources.append((res_type, rname, lid))
+    finally:
+        k32.FreeLibrary(hmod)
+
+    h_upd = k32.BeginUpdateResourceW(str(exe_path), False)
+    if not h_upd:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    committed = False
+    try:
+        for res_type, rname, lid in existing_resources:
+            k32.UpdateResourceW(h_upd, ctypes.c_void_p(res_type), _res_arg(rname), lid, None, 0)
+
+        for icon_id, img_data in icon_entries:
+            buf = ctypes.create_string_buffer(img_data, len(img_data))
+            if not k32.UpdateResourceW(h_upd, ctypes.c_void_p(3), ctypes.c_void_p(icon_id), 0x0409, buf, len(img_data)):
+                raise ctypes.WinError(ctypes.get_last_error())
+
+        grp_buf = ctypes.create_string_buffer(grp_bytes, len(grp_bytes))
+        if not k32.UpdateResourceW(h_upd, ctypes.c_void_p(14), ctypes.c_void_p(3000), 0x0409, grp_buf, len(grp_bytes)):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        if not k32.EndUpdateResourceW(h_upd, False):
+            raise ctypes.WinError(ctypes.get_last_error())
+        committed = True
+    finally:
+        if not committed:
+            k32.EndUpdateResourceW(h_upd, True)
+
+    return True
+
+
 def build_iexpress_setup():
     """Windows IExpress orqali TurniketTizimi_Setup.exe (avto-o'rnatuvchi) yaratadi."""
     exe_path = DIST_DIR / "TurniketTizimi.exe"
@@ -207,6 +325,13 @@ SourceFiles0={DIST_DIR}
     sed_path.write_text(sed_content, encoding="utf-8")
     res = subprocess.run(["iexpress.exe", "/N", str(sed_path)], capture_output=True, text=True)
     if res.returncode == 0 and setup_out.exists():
+        ico_file = BASE_DIR / "core" / "static" / "core" / "img" / "smart_control.ico"
+        if ico_file.exists():
+            try:
+                if set_exe_icon(setup_out, ico_file):
+                    print(f"[OK] Smart Control ikonkasi biriktirildi: {setup_out}")
+            except Exception as ico_err:
+                print(f"[WARN] Setup.exe ikonasini almashtirib bo'lmadi: {ico_err}")
         print(f"[OK] Tayyor Setup.exe yaratildi: {setup_out} ({setup_out.stat().st_size // (1024 * 1024)} MB)")
     else:
         print(f"[WARN] IExpress bajarilmadi: {res.stderr}")

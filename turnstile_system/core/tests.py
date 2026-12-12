@@ -1511,6 +1511,58 @@ class SmartControlV2FeaturesTests(TestCase):
         self.assertEqual(by_date[date(2025, 11, 7)]["status_kind"], "absent")
         self.assertEqual(by_date[date(2025, 11, 8)]["status_kind"], "weekend")
 
+    def test_build_exe_set_setup_icon(self):
+        """IExpress wextract.exe / Setup.exe fayliga Smart Control ikonkasi biriktirilishi."""
+        import ctypes
+        import ctypes.wintypes as wt
+        import importlib.util
+        import os
+        import shutil
+        import struct
+        import tempfile
+        from pathlib import Path
+
+        if os.name != "nt":
+            self.skipTest("Windows UpdateResource testi faqat Windowsda ishlaydi")
+
+        wextract = Path(r"C:\Windows\System32\wextract.exe")
+        if not wextract.is_file():
+            self.skipTest("wextract.exe topilmadi")
+
+        build_py = Path(__file__).resolve().parent.parent / "build_exe.py"
+        ico_path = Path(__file__).resolve().parent / "static" / "core" / "img" / "smart_control.ico"
+        self.assertTrue(ico_path.is_file())
+        _, _, expected_count = struct.unpack_from("<HHH", ico_path.read_bytes(), 0)
+
+        spec = importlib.util.spec_from_file_location("build_exe_qa", str(build_py))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_exe = Path(tmpdir) / "Setup_Test.exe"
+            shutil.copy2(wextract, tmp_exe)
+            ok = mod.set_exe_icon(tmp_exe, ico_path)
+            self.assertTrue(ok)
+
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.LoadLibraryExW.argtypes = [wt.LPCWSTR, wt.HANDLE, wt.DWORD]
+            k32.LoadLibraryExW.restype = wt.HMODULE
+            k32.FindResourceExW.argtypes = [wt.HMODULE, ctypes.c_void_p, ctypes.c_void_p, wt.WORD]
+            k32.FindResourceExW.restype = wt.HRSRC
+            k32.SizeofResource.argtypes = [wt.HMODULE, wt.HRSRC]
+            k32.SizeofResource.restype = wt.DWORD
+            k32.FreeLibrary.argtypes = [wt.HMODULE]
+
+            hmod = k32.LoadLibraryExW(str(tmp_exe), None, 2)
+            self.assertTrue(hmod)
+            try:
+                hrsrc = k32.FindResourceExW(hmod, ctypes.c_void_p(14), ctypes.c_void_p(3000), 0x0409)
+                self.assertTrue(hrsrc)
+                sz = k32.SizeofResource(hmod, hrsrc)
+                self.assertEqual(sz, 6 + 14 * expected_count)
+            finally:
+                k32.FreeLibrary(hmod)
+
 
 
 
