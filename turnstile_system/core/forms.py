@@ -1,11 +1,41 @@
 """Django formalar — xodim, bo'lim, davomat to'g'irlash."""
 
+from pathlib import Path
 from django import forms
-from .models import Employee, Department, AccessLog, TurnstileDevice, WorkSchedule, TelegramBotSettings
+from .models import (
+    Employee,
+    Department,
+    AccessLog,
+    TurnstileDevice,
+    WorkSchedule,
+    TelegramBotSettings,
+    OrganizationSettings,
+    Holiday,
+    EmployeeLeave,
+    BackupSettings,
+)
+
+
+WEEKDAY_CHOICES = [
+    ("0", "Dushanba"),
+    ("1", "Seshanba"),
+    ("2", "Chorshanba"),
+    ("3", "Payshanba"),
+    ("4", "Juma"),
+    ("5", "Shanba"),
+    ("6", "Yakshanba"),
+]
 
 
 class WorkScheduleForm(forms.ModelForm):
     """Ish jadvali va smenani sozlash formasi."""
+
+    work_days_list = forms.MultipleChoiceField(
+        choices=WEEKDAY_CHOICES,
+        widget=forms.CheckboxSelectMultiple(attrs={"class": "form-check-input"}),
+        required=False,
+        label="Haftalik ish kunlari",
+    )
 
     class Meta:
         model = WorkSchedule
@@ -26,13 +56,29 @@ class WorkScheduleForm(forms.ModelForm):
             "description": forms.TextInput(attrs={"class": "form-control", "placeholder": "Jadval haqida qisqacha izoh"}),
         }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        raw = (self.instance.work_days if self.instance and self.instance.pk else "0,1,2,3,4") or "0,1,2,3,4"
+        self.fields["work_days_list"].initial = [x.strip() for x in raw.split(",") if x.strip()]
+
+    def save(self, commit=True):
+        obj = super().save(commit=False)
+        selected = self.cleaned_data.get("work_days_list")
+        if selected:
+            obj.work_days = ",".join(sorted(set(selected), key=int))
+        elif not obj.work_days:
+            obj.work_days = "0,1,2,3,4"
+        if commit:
+            obj.save()
+        return obj
+
 
 class EmployeeForm(forms.ModelForm):
     class Meta:
         model = Employee
         fields = [
             "tab_number", "full_name", "department", "schedule", "position",
-            "phone", "card_uid", "is_active", "work_start", "work_end",
+            "phone", "card_uid", "photo", "is_active", "work_start", "work_end",
             "lunch_start", "lunch_end",
         ]
         widgets = {
@@ -43,11 +89,23 @@ class EmployeeForm(forms.ModelForm):
             "position": forms.TextInput(attrs={"class": "form-control", "placeholder": "Dasturchi"}),
             "phone": forms.TextInput(attrs={"class": "form-control", "placeholder": "+998 90 123 45 67"}),
             "card_uid": forms.TextInput(attrs={"class": "form-control", "placeholder": "Karta UID"}),
+            "photo": forms.ClearableFileInput(attrs={"class": "form-control", "accept": "image/png,image/jpeg,image/webp"}),
             "is_active": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "work_start": forms.TimeInput(attrs={"class": "form-control", "type": "time"}, format="%H:%M"),
             "work_end": forms.TimeInput(attrs={"class": "form-control", "type": "time"}, format="%H:%M"),
             "lunch_start": forms.TimeInput(attrs={"class": "form-control", "type": "time"}, format="%H:%M"),
+            "lunch_end": forms.TimeInput(attrs={"class": "form-control", "type": "time"}, format="%H:%M"),
         }
+
+    def clean_photo(self):
+        f = self.cleaned_data.get("photo")
+        if f and hasattr(f, "name"):
+            ext = Path(f.name).suffix.lower()
+            if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+                raise forms.ValidationError("Faqat JPG, PNG yoki WEBP rasm yuklash mumkin!")
+            if getattr(f, "size", 0) > 3 * 1024 * 1024:
+                raise forms.ValidationError("Rasm hajmi 3 MB dan oshmasligi kerak!")
+        return f
 
 
 class TurnstileDeviceForm(forms.ModelForm):
@@ -203,6 +261,10 @@ class TelegramBotSettingsForm(forms.ModelForm):
             "include_device",
             "send_photo",
             "sync_interval_seconds",
+            "daily_report_enabled",
+            "daily_report_time",
+            "monthly_report_enabled",
+            "monthly_report_day",
         ]
         widgets = {
             "is_enabled": forms.CheckboxInput(attrs={"class": "form-check-input", "role": "switch"}),
@@ -228,6 +290,10 @@ class TelegramBotSettingsForm(forms.ModelForm):
                 "min": 5,
                 "max": 300,
             }),
+            "daily_report_enabled": forms.CheckboxInput(attrs={"class": "form-check-input", "role": "switch"}),
+            "daily_report_time": forms.TimeInput(attrs={"class": "form-control", "type": "time"}, format="%H:%M"),
+            "monthly_report_enabled": forms.CheckboxInput(attrs={"class": "form-check-input", "role": "switch"}),
+            "monthly_report_day": forms.NumberInput(attrs={"class": "form-control", "min": 1, "max": 28}),
         }
 
     def clean_bot_token(self):
@@ -236,5 +302,94 @@ class TelegramBotSettingsForm(forms.ModelForm):
     def clean_sync_interval_seconds(self):
         val = self.cleaned_data.get("sync_interval_seconds") or 15
         return max(5, min(300, int(val)))
+
+    def clean_monthly_report_day(self):
+        val = self.cleaned_data.get("monthly_report_day") or 1
+        return max(1, min(28, int(val)))
+
+
+class OrganizationSettingsForm(forms.ModelForm):
+    """Mijoz tashkilot nomi va logotipini sozlash formasi."""
+
+    class Meta:
+        model = OrganizationSettings
+        fields = ["company_name", "logo", "address", "phone"]
+        widgets = {
+            "company_name": forms.TextInput(attrs={"class": "form-control", "placeholder": "Masalan: Alfa Savdo MChJ"}),
+            "logo": forms.ClearableFileInput(attrs={"class": "form-control", "accept": ".png,.jpg,.jpeg,.webp,.svg"}),
+            "address": forms.TextInput(attrs={"class": "form-control", "placeholder": "Toshkent sh., ..."}),
+            "phone": forms.TextInput(attrs={"class": "form-control", "placeholder": "+998 71 000 00 00"}),
+        }
+
+    def clean_logo(self):
+        f = self.cleaned_data.get("logo")
+        if f and hasattr(f, "name"):
+            ext = Path(f.name).suffix.lower()
+            if ext not in (".png", ".jpg", ".jpeg", ".webp", ".svg"):
+                raise forms.ValidationError("Logo uchun faqat PNG, JPG, WEBP yoki SVG ruxsat etiladi!")
+            if getattr(f, "size", 0) > 3 * 1024 * 1024:
+                raise forms.ValidationError("Logo hajmi 3 MB dan oshmasligi kerak!")
+        return f
+
+
+class HolidayForm(forms.ModelForm):
+    """Bayram va dam olish kuni formasi."""
+
+    class Meta:
+        model = Holiday
+        fields = ["date", "name", "is_recurring"]
+        widgets = {
+            "date": forms.DateInput(attrs={"class": "form-control", "type": "date", "data-sc-date": "1"}, format="%Y-%m-%d"),
+            "name": forms.TextInput(attrs={"class": "form-control", "placeholder": "Masalan: Navro'z bayrami"}),
+            "is_recurring": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+        }
+
+
+class EmployeeLeaveForm(forms.ModelForm):
+    """Xodim ta'tili, kasallik varaqasi yoki sababli ruxsati formasi."""
+
+    class Meta:
+        model = EmployeeLeave
+        fields = ["employee", "leave_type", "start_date", "end_date", "note"]
+        widgets = {
+            "employee": forms.Select(attrs={"class": "form-select"}),
+            "leave_type": forms.Select(attrs={"class": "form-select"}),
+            "start_date": forms.DateInput(attrs={"class": "form-control", "type": "date", "data-sc-date": "1"}, format="%Y-%m-%d"),
+            "end_date": forms.DateInput(attrs={"class": "form-control", "type": "date", "data-sc-date": "1"}, format="%Y-%m-%d"),
+            "note": forms.TextInput(attrs={"class": "form-control", "placeholder": "Sabab / buyruq № (ixtiyoriy)"}),
+        }
+
+    def clean(self):
+        cleaned = super().clean()
+        sd = cleaned.get("start_date")
+        ed = cleaned.get("end_date")
+        if sd and ed and ed < sd:
+            raise forms.ValidationError("Tugash sanasi boshlanish sanasidan oldin bo'lishi mumkin emas!")
+        return cleaned
+
+
+class BackupSettingsForm(forms.ModelForm):
+    """Ma'lumotlar bazasi zaxira nusxa sozlamalari formasi."""
+
+    class Meta:
+        model = BackupSettings
+        fields = ["is_enabled", "backup_dir", "backup_time", "keep_count", "send_to_telegram"]
+        widgets = {
+            "is_enabled": forms.CheckboxInput(attrs={"class": "form-check-input", "role": "switch"}),
+            "backup_dir": forms.TextInput(attrs={
+                "class": "form-control font-monospace",
+                "placeholder": r"Masalan: D:\SmartControl_Backups (bo'sh qoldirilsa: dastur papkasi\backups)",
+            }),
+            "backup_time": forms.TimeInput(attrs={"class": "form-control", "type": "time"}, format="%H:%M"),
+            "keep_count": forms.NumberInput(attrs={"class": "form-control", "min": 1, "max": 365}),
+            "send_to_telegram": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+        }
+
+    def clean_backup_dir(self):
+        return (self.cleaned_data.get("backup_dir") or "").strip()
+
+    def clean_keep_count(self):
+        val = self.cleaned_data.get("keep_count") or 14
+        return max(1, min(365, int(val)))
 
 

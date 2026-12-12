@@ -1,5 +1,16 @@
 from django.contrib import admin
-from .models import Department, Employee, AccessLog, TurnstileDevice, WorkSchedule, TelegramBotSettings
+from .models import (
+    Department,
+    Employee,
+    AccessLog,
+    TurnstileDevice,
+    WorkSchedule,
+    TelegramBotSettings,
+    OrganizationSettings,
+    Holiday,
+    EmployeeLeave,
+    BackupSettings,
+)
 
 
 @admin.register(Department)
@@ -30,9 +41,31 @@ class TurnstileDeviceAdmin(admin.ModelAdmin):
 
 @admin.register(WorkSchedule)
 class WorkScheduleAdmin(admin.ModelAdmin):
-    list_display = ["name", "work_start", "work_end", "is_default"]
+    list_display = ["name", "work_start", "work_end", "work_days", "is_default"]
 
 
 @admin.register(TelegramBotSettings)
 class TelegramBotSettingsAdmin(admin.ModelAdmin):
     list_display = ["is_enabled", "notify_entry", "notify_exit", "total_sent", "last_sent_at"]
+
+
+@admin.register(OrganizationSettings)
+class OrganizationSettingsAdmin(admin.ModelAdmin):
+    list_display = ["company_name", "phone", "updated_at"]
+
+
+@admin.register(Holiday)
+class HolidayAdmin(admin.ModelAdmin):
+    list_display = ["date", "name", "is_recurring"]
+    list_filter = ["is_recurring"]
+
+
+@admin.register(EmployeeLeave)
+class EmployeeLeaveAdmin(admin.ModelAdmin):
+    list_display = ["employee", "leave_type", "start_date", "end_date"]
+    list_filter = ["leave_type"]
+
+
+@admin.register(BackupSettings)
+class BackupSettingsAdmin(admin.ModelAdmin):
+    list_display = ["is_enabled", "backup_dir", "backup_time", "keep_count", "last_backup_at"]

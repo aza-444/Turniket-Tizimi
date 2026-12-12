@@ -1,0 +1,189 @@
+{% extends 'core/base.html' %}
+
+{% block title %}{{ t.holidays_leaves }} — {{ brand.name }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h2 class="h3 fw-bold text-dark mb-1">
+                <i class="fa-solid fa-calendar-check text-primary me-2"></i>{{ t.holidays_leaves }}
+            </h2>
+            <p class="text-muted mb-0">Bayram va dam olish kunlari hamda xodimlarning ta'til/kasallik/sababli kunlari hisobotda kelmagan kun hisoblanmaydi</p>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <!-- 1. Bayram va dam olish kunlari -->
+        <div class="col-12 col-lg-5">
+            <div class="card border-0 shadow-sm rounded-3 mb-4">
+                <div class="card-header bg-white py-3 border-bottom">
+                    <h5 class="card-title mb-0 fw-bold text-dark">
+                        <i class="fa-solid fa-star text-warning me-2"></i>Bayram / Dam olish kunini qo'shish
+                    </h5>
+                </div>
+                <div class="card-body p-4">
+                    <form method="post" action="{% url 'holiday_create' %}">
+                        {% csrf_token %}
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold small text-secondary">Sana *</label>
+                            {{ holiday_form.date }}
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold small text-secondary">Bayram nomi *</label>
+                            {{ holiday_form.name }}
+                        </div>
+                        <div class="form-check mb-3">
+                            {{ holiday_form.is_recurring }}
+                            <label class="form-check-label small" for="{{ holiday_form.is_recurring.id_for_label }}">
+                                Har yili takrorlanadi (masalan: 1-yanvar, 21-mart, 1-sentabr)
+                            </label>
+                        </div>
+                        <button type="submit" class="btn btn-primary w-100">
+                            <i class="fa-solid fa-plus me-1"></i>Bayram kunini qo'shish
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="card border-0 shadow-sm rounded-3">
+                <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
+                    <h6 class="card-title mb-0 fw-bold text-dark">Kiritilgan bayram kunlari</h6>
+                    <span class="badge bg-primary rounded-pill">{{ holidays|length }}</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Sana</th>
+                                <th>Nomi</th>
+                                <th class="text-center">Davriy</th>
+                                <th class="text-end">Amal</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for h in holidays %}
+                            <tr>
+                                <td class="font-monospace fw-semibold">{{ h.date|date:"d.m.Y" }}</td>
+                                <td>{{ h.name }}</td>
+                                <td class="text-center">
+                                    {% if h.is_recurring %}
+                                        <span class="badge bg-info-subtle text-info">Har yili</span>
+                                    {% else %}
+                                        <span class="text-muted">Bir marta</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-end">
+                                    <form method="post" action="{% url 'holiday_delete' h.id %}" class="d-inline" onsubmit="return confirm('{{ t.confirm_delete }}');">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2">
+                                            <i class="fa-solid fa-trash"></i>
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                            {% empty %}
+                            <tr>
+                                <td colspan="4" class="text-center py-4 text-muted">Bayram kunlari kiritilmagan</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. Xodimlar ta'tili / kasallik / sababli kunlari -->
+        <div class="col-12 col-lg-7">
+            <div class="card border-0 shadow-sm rounded-3 mb-4">
+                <div class="card-header bg-white py-3 border-bottom">
+                    <h5 class="card-title mb-0 fw-bold text-dark">
+                        <i class="fa-solid fa-suitcase-medical text-success me-2"></i>Xodim uchun ta'til / sababli kun qo'shish
+                    </h5>
+                </div>
+                <div class="card-body p-4">
+                    <form method="post" action="{% url 'leave_create' %}" class="row g-3">
+                        {% csrf_token %}
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small text-secondary">Xodim *</label>
+                            {{ leave_form.employee }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small text-secondary">Sabab turi *</label>
+                            {{ leave_form.leave_type }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small text-secondary">{{ t.start_date }} *</label>
+                            {{ leave_form.start_date }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small text-secondary">{{ t.end_date }} *</label>
+                            {{ leave_form.end_date }}
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label fw-semibold small text-secondary">{{ t.note }}</label>
+                            {{ leave_form.note }}
+                        </div>
+                        <div class="col-12">
+                            <button type="submit" class="btn btn-success px-4">
+                                <i class="fa-solid fa-check me-1"></i>Saqlash
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <div class="card border-0 shadow-sm rounded-3">
+                <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
+                    <h6 class="card-title mb-0 fw-bold text-dark">Ta'til va sababli kunlar ro'yxati</h6>
+                    <span class="badge bg-success rounded-pill">{{ leaves|length }}</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Xodim</th>
+                                <th>Turi</th>
+                                <th>Davr</th>
+                                <th>Izoh</th>
+                                <th class="text-end">Amal</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for lv in leaves %}
+                            <tr>
+                                <td class="fw-semibold">{{ lv.employee.full_name }}</td>
+                                <td><span class="badge bg-warning-subtle text-dark">{{ lv.get_leave_type_display }}</span></td>
+                                <td class="font-monospace">{{ lv.start_date|date:"d.m.Y" }} — {{ lv.end_date|date:"d.m.Y" }}</td>
+                                <td class="text-muted">{{ lv.note|default:"—" }}</td>
+                                <td class="text-end">
+                                    <form method="post" action="{% url 'leave_delete' lv.id %}" class="d-inline" onsubmit="return confirm('{{ t.confirm_delete }}');">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2">
+                                            <i class="fa-solid fa-trash"></i>
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                            {% empty %}
+                            <tr>
+                                <td colspan="5" class="text-center py-4 text-muted">Ta'til yoki sababli kunlar kiritilmagan</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{% include 'core/includes/smart_datepicker.html' %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    window.initSmartDatePickers({{ available_dates_json|default:"{}"|safe }});
+});
+</script>
+{% endblock %}

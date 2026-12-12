@@ -81,7 +81,7 @@
                     <label for="start_date" class="form-label fw-semibold text-secondary small">
                         <i class="fa-regular fa-calendar-plus me-1"></i>{{ t.start_date }}
                     </label>
-                    <input type="date" id="start_date" name="start_date" class="form-control" value="{{ start_date|date:'Y-m-d' }}">
+                    <input type="date" id="start_date" name="start_date" data-sc-date="1" class="form-control" value="{{ start_date|date:'Y-m-d' }}">
                 </div>
 
                 <!-- Tugash sanasi -->
@@ -89,7 +89,7 @@
                     <label for="end_date" class="form-label fw-semibold text-secondary small">
                         <i class="fa-regular fa-calendar-check me-1"></i>{{ t.end_date }}
                     </label>
-                    <input type="date" id="end_date" name="end_date" class="form-control" value="{{ end_date|date:'Y-m-d' }}">
+                    <input type="date" id="end_date" name="end_date" data-sc-date="1" class="form-control" value="{{ end_date|date:'Y-m-d' }}">
                 </div>
 
                 <!-- Bo'lim filtri -->
@@ -160,10 +160,11 @@
                         <th scope="col">{{ t.department }}</th>
                         <th scope="col" class="text-center" style="width: 110px;">{{ t.avg_entry }}</th>
                         <th scope="col" class="text-center" style="width: 110px;">{{ t.avg_exit }}</th>
-                        <th scope="col" class="text-center" style="width: 120px;">{{ t.work_days_count }}</th>
-                        <th scope="col" class="text-center" style="width: 130px;">{{ t.absent_days_count }}</th>
-                        <th scope="col" class="text-center" style="width: 110px;">{{ t.late_days_count }}</th>
-                        <th scope="col" class="text-center" style="width: 110px;">{{ t.total_hours }}</th>
+                        <th scope="col" class="text-center" style="width: 110px;">{{ t.work_days_count }}</th>
+                        <th scope="col" class="text-center" style="width: 110px;">{{ t.absent_days_count }}</th>
+                        <th scope="col" class="text-center" style="width: 110px;">{{ t.leave_days_count }}</th>
+                        <th scope="col" class="text-center" style="width: 100px;">{{ t.late_days_count }}</th>
+                        <th scope="col" class="text-center" style="width: 100px;">{{ t.total_hours }}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -196,6 +197,9 @@
                             </span>
                         </td>
                         <td class="text-center">
+                            <span class="text-info fw-semibold">{{ row.leave_days|default:0 }}</span>
+                        </td>
+                        <td class="text-center">
                             <span class="{% if row.late_days > 3 %}text-danger fw-bold{% else %}text-muted{% endif %}">
                                 {{ row.late_days }}
                             </span>
@@ -206,7 +210,7 @@
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="10" class="text-center py-5 text-muted">
+                        <td colspan="11" class="text-center py-5 text-muted">
                             <div class="my-4">
                                 <i class="fa-solid fa-chart-pie fa-3x text-secondary opacity-50 mb-3 d-block"></i>
                                 <h6 class="fw-semibold text-secondary mb-1">{{ t.no_data_found }}</h6>
@@ -231,4 +235,13 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+{% include 'core/includes/smart_datepicker.html' %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    window.initSmartDatePickers({{ available_dates_json|default:"{}"|safe }});
+});
+</script>
 {% endblock %}

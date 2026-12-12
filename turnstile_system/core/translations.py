@@ -6,7 +6,9 @@ Turniket tizimining barcha shablonlari, formalar va xabarlari uchun.
 TRANSLATIONS = {
     "uz": {
         # Umumiy va Navigatsiya
-        "app_title": "Turniket Tizimi",
+        "app_title": "Smart Control",
+        "change_password": "Parolni o'zgartirish",
+        "support_contact": "Qo'llab-quvvatlash",
         "dashboard": "Bosh sahifa",
         "turnstile_monitor": "Turniket Monitor",
         "turnstile_devices": "Turniketlar (Qurilmalar)",
@@ -15,6 +17,9 @@ TRANSLATIONS = {
         "access_logs": "Jurnal",
         "reports": "Hisobotlar",
         "departments": "Bo'limlar",
+        "holidays_leaves": "Bayramlar & Ta'tillar",
+        "organization_settings": "Tashkilot & Logo",
+        "backup_settings": "Zaxira nusxa (Backup)",
         "user_management": "Foydalanuvchilar & Rollar",
         "telegram_bot": "Telegram Bot",
         "telegram_settings_title": "Telegram Bot sozlamalari",
@@ -25,6 +30,8 @@ TRANSLATIONS = {
         "all_db_logs": "Barcha baza loglari",
         "device_label": "Turniket",
         "all_devices": "Barcha turniketlar",
+        "leave_days_count": "Sababli / Ta'til",
+        "work_days_label": "Ish kunlari",
         "logout": "Chiqish",
         "login": "Kirish",
         "admin_role": "Administrator",
@@ -200,7 +207,9 @@ TRANSLATIONS = {
 
     "ru": {
         # Umumiy va Navigatsiya
-        "app_title": "Система Турникетов",
+        "app_title": "Smart Control",
+        "change_password": "Сменить пароль",
+        "support_contact": "Поддержка",
         "dashboard": "Панель управления",
         "turnstile_monitor": "Монитор турникета",
         "turnstile_devices": "Турникеты (Устройства)",
@@ -209,6 +218,9 @@ TRANSLATIONS = {
         "access_logs": "Журнал проходов",
         "reports": "Отчёты",
         "departments": "Отделы",
+        "holidays_leaves": "Праздники и Отпуска",
+        "organization_settings": "Организация и Логотип",
+        "backup_settings": "Резервное копирование",
         "user_management": "Пользователи и Роли",
         "telegram_bot": "Telegram Бот",
         "telegram_settings_title": "Настройки Telegram Бота",
@@ -219,6 +231,8 @@ TRANSLATIONS = {
         "all_db_logs": "Все логи базы",
         "device_label": "Турникет",
         "all_devices": "Все турникеты",
+        "leave_days_count": "Уважит. / Отпуск",
+        "work_days_label": "Рабочие дни",
         "logout": "Выход",
         "login": "Вход",
         "admin_role": "Администратор",

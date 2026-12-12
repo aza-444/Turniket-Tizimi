@@ -142,7 +142,10 @@ def ensure_database(logger: logging.Logger):
 
     if not User.objects.exists():
         admin_user = User.objects.create_superuser("admin", "admin@example.com", "admin123")
-        UserProfile.objects.get_or_create(user=admin_user, defaults={"role": "admin"})
+        UserProfile.objects.update_or_create(
+            user=admin_user,
+            defaults={"role": "admin", "must_change_password": True},
+        )
 
     if not TurnstileDevice.objects.exists():
         default_dev_pw = os.environ.get("TURNSTILE_PASSWORD", "")
@@ -206,7 +209,7 @@ def _register_windows_uninstaller(target_exe: Path) -> Optional[str]:
     for hive, hive_name in ((winreg.HKEY_LOCAL_MACHINE, "HKLM"), (winreg.HKEY_CURRENT_USER, "HKCU")):
         try:
             with winreg.CreateKeyEx(hive, _UNINSTALL_REG_PATH, 0, winreg.KEY_SET_VALUE) as key:
-                winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "Turniket Tizimi")
+                winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "Smart Control (Turniket Tizimi)")
                 winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "Aziz B")
                 winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, "1.0")
                 winreg.SetValueEx(key, "InstallLocation", 0, winreg.REG_SZ, str(INSTALL_DIR))
@@ -657,7 +660,7 @@ def _run_install_gui(logger: logging.Logger):
     from tkinter import ttk, scrolledtext
 
     root = tk.Tk()
-    root.title("Turniket Tizimi — O'rnatish (Publisher: Aziz B)")
+    root.title("Smart Control — O'rnatish (Aziz B)")
     root.geometry("600x450")
     root.resizable(False, False)
 
@@ -669,7 +672,7 @@ def _run_install_gui(logger: logging.Logger):
 
     header = tk.Label(
         root,
-        text="Turniket Tizimi o'rnatilmoqda...",
+        text="Smart Control o'rnatilmoqda...",
         font=("Segoe UI", 13, "bold"),
         fg="#0f172a",
         pady=6,
@@ -678,7 +681,7 @@ def _run_install_gui(logger: logging.Logger):
 
     pub_lbl = tk.Label(
         root,
-        text="Publisher: Aziz B  |  Versiya: 1.0",
+        text="Aziz B  |  Telegram: @Aziz_555  |  Tel: +998 94 002 14 44",
         font=("Segoe UI", 9, "bold"),
         fg="#2563eb",
     )

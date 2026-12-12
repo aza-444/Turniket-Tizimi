@@ -285,7 +285,7 @@ def send_test_telegram_message(token: str, chat_ids: List[str]) -> Tuple[bool, s
 
     now_str = timezone.localtime(timezone.now()).strftime("%d.%m.%Y %H:%M:%S")
     test_text = (
-        "✅ <b>Turniket Tizimi — Sinov xabari</b>\n\n"
+        "✅ <b>Smart Control — Sinov xabari</b>\n\n"
         f"🤖 <b>Bot:</b> @{html.escape(bot_username)}\n"
         f"🕒 <b>Vaqt:</b> <code>{now_str}</code>\n"
         "📡 Turniket kirish/chiqish xabarnomalari muvaffaqiyatli ulandi!"
@@ -337,3 +337,255 @@ def discover_telegram_chats(token: str) -> Tuple[bool, List[Dict], str]:
             }
 
     return True, list(chats_by_id.values()), ""
+
+
+def send_document_to_telegram(
+    token: str,
+    chat_ids: List[str],
+    file_bytes: bytes,
+    filename: str,
+    caption: str = "",
+) -> Tuple[bool, str]:
+    """Telegram chatlariga fayl (Excel/Zip/PDF) yuboradi."""
+    if not (token or "").strip():
+        return False, "Bot token kiritilmagan"
+    if not chat_ids:
+        return False, "Chat ID kiritilmagan"
+
+    ok_any = False
+    errors = []
+    for cid in chat_ids:
+        payload = {"chat_id": cid}
+        if caption:
+            payload["caption"] = caption[:1000]
+            payload["parse_mode"] = "HTML"
+        ok, _, err = _telegram_api_request(
+            token,
+            "sendDocument",
+            payload=payload,
+            files={"document": (filename, file_bytes, "application/octet-stream")},
+            timeout=25,
+        )
+        if ok:
+            ok_any = True
+        else:
+            errors.append(f"{cid}: {err}")
+
+    if ok_any and not errors:
+        return True, f"Fayl ({filename}) {len(chat_ids)} ta chatga yuborildi!"
+    if ok_any:
+        return True, f"Qisman yuborildi. Xatolar: {'; '.join(errors)}"
+    return False, f"Yuborib bo'lmadi: {'; '.join(errors)}"
+
+
+def send_daily_summary_report(target_date=None, force: bool = False) -> Tuple[bool, str]:
+    """Kunlik davomat xulosasini Telegram chatlariga yuboradi."""
+    from .models import Employee, OrganizationSettings
+    from .attendance_calculator import (
+        get_local_date_range_bounds,
+        get_holiday_dates_in_range,
+        get_employee_leave_dates_map,
+        _compute_daily_metrics_from_logs,
+    )
+
+    cfg = TelegramBotSettings.get_solo()
+    if not cfg.bot_token or not cfg.get_chat_id_list():
+        return False, "Bot Token yoki Chat ID sozlanmagan"
+    if not force and not (cfg.is_enabled and cfg.daily_report_enabled):
+        return False, "Kunlik avtomatik hisobot o'chirilgan"
+
+    now_local = timezone.localtime(timezone.now())
+    rep_date = target_date or now_local.date()
+
+    emps = list(Employee.objects.filter(is_active=True).select_related("department", "schedule"))
+    start_dt, end_dt = get_local_date_range_bounds(rep_date, rep_date)
+    logs = list(
+        AccessLog.objects.filter(timestamp__gte=start_dt, timestamp__lte=end_dt)
+        .select_related("device")
+        .order_by("timestamp")
+    )
+    logs_by_emp = {}
+    for l in logs:
+        logs_by_emp.setdefault(l.employee_id, []).append(l)
+
+    holidays = get_holiday_dates_in_range(rep_date, rep_date)
+    leaves_map = get_employee_leave_dates_map([e.id for e in emps], rep_date, rep_date)
+
+    present_count = 0
+    late_list = []
+    absent_count = 0
+    leave_count = 0
+
+    for emp in emps:
+        emp_logs = logs_by_emp.get(emp.id, [])
+        if emp_logs:
+            present_count += 1
+            m = _compute_daily_metrics_from_logs(emp, rep_date, emp_logs)
+            if m["is_late"]:
+                late_list.append(f"• {html.escape(emp.full_name)} (+{m['late_minutes']} daq.)")
+        elif rep_date in leaves_map.get(emp.id, set()):
+            leave_count += 1
+        elif rep_date.weekday() in emp.effective_work_weekdays and rep_date not in holidays:
+            absent_count += 1
+
+    org = OrganizationSettings.objects.filter(pk=1).first()
+    org_header = f"🏢 <b>{html.escape(org.company_name)}</b>\n" if (org and org.company_name) else ""
+
+    lines = [
+        f"📊 <b>Smart Control — Kunlik davomat hisoboti</b>",
+        f"{org_header}📅 <b>Sana:</b> <code>{rep_date.strftime('%d.%m.%Y')}</code>",
+        "",
+        f"👥 <b>Jami faol xodimlar:</b> {len(emps)}",
+        f"🟢 <b>Kelganlar:</b> {present_count}",
+        f"🔴 <b>Kelmaganlar:</b> {absent_count}",
+        f"🟡 <b>Sababli / Ta'tilda:</b> {leave_count}",
+        f"⏰ <b>Kechikkanlar:</b> {len(late_list)}",
+    ]
+    if late_list:
+        lines.append("")
+        lines.append("<b>Kechikkan xodimlar:</b>")
+        lines.extend(late_list[:20])
+        if len(late_list) > 20:
+            lines.append(f"… va yana {len(late_list) - 20} nafar")
+
+    text = "\n".join(lines)
+    chat_ids = cfg.get_chat_id_list()
+    sent = 0
+    errs = []
+    for cid in chat_ids:
+        ok, _, err = _telegram_api_request(
+            cfg.bot_token,
+            "sendMessage",
+            payload={"chat_id": cid, "text": text, "parse_mode": "HTML"},
+        )
+        if ok:
+            sent += 1
+        else:
+            errs.append(f"{cid}: {err}")
+
+    if sent > 0:
+        cfg.last_daily_report_date = rep_date
+        cfg.last_sent_at = timezone.now()
+        cfg.total_sent = (cfg.total_sent or 0) + sent
+        cfg.save(update_fields=["last_daily_report_date", "last_sent_at", "total_sent", "updated_at"])
+        return True, f"Kunlik hisobot ({rep_date:%d.%m.%Y}) {sent} ta chatga yuborildi!"
+    return False, f"Kunlik hisobot yuborilmadi: {'; '.join(errs)}"
+
+
+def send_monthly_summary_report(year: Optional[int] = None, month: Optional[int] = None, force: bool = False) -> Tuple[bool, str]:
+    """Oylik davomat xulosasi va Excel faylini Telegram chatlariga yuboradi."""
+    import calendar
+    from .models import Employee, OrganizationSettings
+    from .attendance_calculator import (
+        calculate_employee_attendance_report,
+        get_local_date_range_bounds,
+        get_holiday_dates_in_range,
+        get_employee_leave_dates_map,
+    )
+    from .export_import_service import build_report_excel_bytes
+
+    cfg = TelegramBotSettings.get_solo()
+    if not cfg.bot_token or not cfg.get_chat_id_list():
+        return False, "Bot Token yoki Chat ID sozlanmagan"
+    if not force and not (cfg.is_enabled and cfg.monthly_report_enabled):
+        return False, "Oylik avtomatik hisobot o'chirilgan"
+
+    now_local = timezone.localtime(timezone.now())
+    if year and month:
+        rep_year, rep_month = year, month
+    else:
+        # O'tgan oy (yoki qo'lda yuborilganda joriy oy)
+        if force:
+            rep_year, rep_month = now_local.year, now_local.month
+        else:
+            first_of_this_month = now_local.date().replace(day=1)
+            prev_last = first_of_this_month - timedelta(days=1)
+            rep_year, rep_month = prev_last.year, prev_last.month
+
+    last_day = calendar.monthrange(rep_year, rep_month)[1]
+    start_d = datetime(rep_year, rep_month, 1).date()
+    end_d = datetime(rep_year, rep_month, last_day).date()
+    effective_end = min(end_d, now_local.date())
+
+    emps = list(Employee.objects.filter(is_active=True).select_related("department", "schedule"))
+    emp_ids = [e.id for e in emps]
+    logs_by_emp = {eid: [] for eid in emp_ids}
+    if emp_ids and effective_end >= start_d:
+        s_dt, e_dt = get_local_date_range_bounds(start_d, effective_end)
+        for l in AccessLog.objects.filter(employee_id__in=emp_ids, timestamp__gte=s_dt, timestamp__lte=e_dt).order_by("timestamp"):
+            logs_by_emp[l.employee_id].append(l)
+
+    holidays = get_holiday_dates_in_range(start_d, effective_end) if effective_end >= start_d else set()
+    leaves_map = get_employee_leave_dates_map(emp_ids, start_d, effective_end) if effective_end >= start_d else {}
+
+    report_data = [
+        calculate_employee_attendance_report(
+            emp,
+            start_d,
+            end_d,
+            prefetched_logs=logs_by_emp.get(emp.id, []),
+            holiday_dates=holidays,
+            leave_dates=leaves_map.get(emp.id, set()),
+        )
+        for emp in emps
+    ]
+
+    org = OrganizationSettings.objects.filter(pk=1).first()
+    company_name = org.company_name if org else ""
+    total_work_days = sum(
+        1 for i in range((effective_end - start_d).days + 1)
+        if (start_d + timedelta(days=i)).weekday() < 5 and (start_d + timedelta(days=i)) not in holidays
+    ) if effective_end >= start_d else 0
+
+    xlsx_bytes = build_report_excel_bytes(
+        report_data,
+        start_d,
+        end_d,
+        total_work_days,
+        company_name=company_name,
+    )
+    total_sec = sum(r.get("total_worked_seconds", 0) for r in report_data)
+    tot_h = total_sec // 3600
+    tot_m = (total_sec % 3600) // 60
+
+    caption = (
+        f"📑 <b>Smart Control — Oylik davomat hisoboti</b>\n"
+        + (f"🏢 <b>{html.escape(company_name)}</b>\n" if company_name else "")
+        + f"📅 <b>Davr:</b> {start_d:%d.%m.%Y} — {end_d:%d.%m.%Y}\n"
+        f"👥 <b>Xodimlar:</b> {len(report_data)} | ⏱ <b>Jami soat:</b> {tot_h}:{tot_m:02d}"
+    )
+
+    ok, msg = send_document_to_telegram(
+        cfg.bot_token,
+        cfg.get_chat_id_list(),
+        xlsx_bytes,
+        f"oylik_hisobot_{rep_year}_{rep_month:02d}.xlsx",
+        caption=caption,
+    )
+    if ok:
+        cfg.last_monthly_report_month = f"{now_local.year}-{now_local.month:02d}"
+        cfg.last_sent_at = timezone.now()
+        cfg.save(update_fields=["last_monthly_report_month", "last_sent_at", "updated_at"])
+    return ok, msg
+
+
+def check_and_run_scheduled_telegram_reports():
+    """Avto-sinxronizatsiya sikli ichida kunlik va oylik Telegram hisobot vaqtini tekshiradi."""
+    try:
+        cfg = TelegramBotSettings.objects.filter(pk=1).first()
+        if not cfg or not cfg.is_enabled or not cfg.bot_token or not cfg.get_chat_id_list():
+            return
+        now_local = timezone.localtime(timezone.now())
+        today = now_local.date()
+
+        if cfg.daily_report_enabled and cfg.last_daily_report_date != today:
+            if now_local.time() >= cfg.daily_report_time:
+                send_daily_summary_report(target_date=today, force=False)
+
+        ym = f"{today.year}-{today.month:02d}"
+        if cfg.monthly_report_enabled and cfg.last_monthly_report_month != ym:
+            target_day = min(28, max(1, int(cfg.monthly_report_day or 1)))
+            if today.day >= target_day and now_local.hour >= 9:
+                send_monthly_summary_report(force=False)
+    except Exception as exc:
+        logger.debug("[TELEGRAM] Rejali hisobot tekshiruvida xato: %s", exc)

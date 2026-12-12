@@ -5,9 +5,9 @@ kelish/ketish vaqtlari, kechikishlar, tushlik tanaffuslari va kelgan/kelmagan ku
 """
 
 from datetime import date, datetime, timedelta, time
-from typing import Dict, List, Optional, Iterable, Tuple
+from typing import Dict, List, Optional, Iterable, Set, Tuple
 from django.utils import timezone
-from .models import Employee, AccessLog
+from .models import Employee, AccessLog, Holiday, EmployeeLeave
 
 # Bir xil harakatning qisqa vaqt ichidagi takroriy (bounce/dublikat) skanerlarini birlashtirish chegarasi (soniya)
 DEBOUNCE_SECONDS = 180
@@ -280,27 +280,84 @@ def _format_avg_time(seconds_list: List[int]) -> str:
     return f"{avg_sec // 3600:02d}:{(avg_sec % 3600) // 60:02d}"
 
 
+def get_holiday_dates_in_range(start_date: date, end_date: date) -> Set[date]:
+    """Sana oralig'idagi barcha bayram va dam olish kunlarini qaytaradi (takrorlanuvchi bayramlar bilan)."""
+    if end_date < start_date:
+        return set()
+    holidays = list(Holiday.objects.all())
+    if not holidays:
+        return set()
+
+    exact_dates = {h.date for h in holidays if not h.is_recurring and start_date <= h.date <= end_date}
+    recurring_md = {(h.date.month, h.date.day) for h in holidays if h.is_recurring}
+
+    result = set(exact_dates)
+    if recurring_md:
+        cur = start_date
+        while cur <= end_date:
+            if (cur.month, cur.day) in recurring_md:
+                result.add(cur)
+            cur += timedelta(days=1)
+    return result
+
+
+def get_employee_leave_dates_map(emp_ids: List[int], start_date: date, end_date: date) -> Dict[int, Set[date]]:
+    """Har bir xodim uchun sana oralig'idagi ta'til/kasallik/sababli kunlar to'plamini qaytaradi."""
+    res: Dict[int, Set[date]] = {eid: set() for eid in emp_ids}
+    if not emp_ids or end_date < start_date:
+        return res
+
+    leaves = EmployeeLeave.objects.filter(
+        employee_id__in=emp_ids,
+        start_date__lte=end_date,
+        end_date__gte=start_date,
+    ).values_list("employee_id", "start_date", "end_date")
+
+    for eid, ls, le in leaves:
+        cur = max(start_date, ls)
+        stop = min(end_date, le)
+        emp_set = res.setdefault(eid, set())
+        while cur <= stop:
+            emp_set.add(cur)
+            cur += timedelta(days=1)
+    return res
+
+
 def calculate_employee_attendance_report(
     employee: Employee,
     start_date: date,
     end_date: date,
     prefetched_logs: Optional[Iterable[AccessLog]] = None,
+    holiday_dates: Optional[Set[date]] = None,
+    leave_dates: Optional[Set[date]] = None,
 ) -> Dict:
     """
     Xodimning sana oralig'idagi barcha davomat ko'rsatkichlarini
-    (Kelish/ketish o'rtacha vaqti, Kelgan kunlar, Kelmagan kunlar, Kechikishlar, Jami soat)
-    bitta tezkor so'rov orqali aniq hisoblaydi.
+    (Kelish/ketish o'rtacha vaqti, Kelgan kunlar, Kelmagan kunlar, Ta'til/Sababli, Kechikishlar, Jami soat)
+    xodimning haftalik ish jadvali, bayramlar va ta'tillarni inobatga olib aniq hisoblaydi.
     """
     today = timezone.localtime(timezone.now()).date()
     effective_end = min(end_date, today)
+    emp_weekdays = employee.effective_work_weekdays
 
     if effective_end < start_date:
-        total_business_days = 0
+        expected_days: List[date] = []
     else:
-        total_business_days = sum(
-            1 for i in range((effective_end - start_date).days + 1)
-            if (start_date + timedelta(days=i)).weekday() < 5
-        )
+        holidays = holiday_dates if holiday_dates is not None else get_holiday_dates_in_range(start_date, effective_end)
+        expected_days = [
+            start_date + timedelta(days=i)
+            for i in range((effective_end - start_date).days + 1)
+            if (start_date + timedelta(days=i)).weekday() in emp_weekdays
+            and (start_date + timedelta(days=i)) not in holidays
+        ]
+
+    if leave_dates is None:
+        if effective_end >= start_date:
+            emp_leaves = get_employee_leave_dates_map([employee.id], start_date, effective_end).get(employee.id, set())
+        else:
+            emp_leaves = set()
+    else:
+        emp_leaves = leave_dates
 
     if prefetched_logs is None:
         if effective_end >= start_date:
@@ -327,8 +384,9 @@ def calculate_employee_attendance_report(
 
     active_dates = sorted(logs_by_date.keys())
     work_days_count = len(active_dates)
-    worked_business_days = len([d for d in active_dates if d.weekday() < 5])
-    absent_days_count = max(0, total_business_days - worked_business_days)
+    worked_expected_days = len([d for d in expected_days if d in logs_by_date])
+    leave_days_count = len([d for d in expected_days if d not in logs_by_date and d in emp_leaves])
+    absent_days_count = max(0, len(expected_days) - worked_expected_days - leave_days_count)
 
     total_worked_seconds = 0
     total_late_days = 0
@@ -357,6 +415,8 @@ def calculate_employee_attendance_report(
         "employee": employee,
         "work_days": work_days_count,
         "absent_days": absent_days_count,
+        "leave_days": leave_days_count,
+        "planned_work_days": len(expected_days),
         "late_days": total_late_days,
         "early_leave_days": total_early_leave_days,
         "avg_entry": _format_avg_time(entry_seconds_list),

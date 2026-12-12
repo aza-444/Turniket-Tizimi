@@ -1,27 +1,32 @@
 """Views — Turniket tizimi barcha sahifalari va API endpointlari."""
 
 import json
+import mimetypes
 from datetime import date, datetime, timedelta, time
+from pathlib import Path
 
 from django.shortcuts import render, redirect, get_object_or_404
-from django.http import JsonResponse
+from django.http import JsonResponse, HttpResponse, FileResponse, Http404
 from django.contrib import messages
+from django.core.files.base import ContentFile
 from django.core.paginator import Paginator
 from django.db.models import Q, Count, Min
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 from django.views.decorators.csrf import csrf_exempt
 
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 
 from .models import (
-    Department, Employee, AccessLog, UserProfile, TurnstileDevice, WorkSchedule, TelegramBotSettings,
+    Department, Employee, AccessLog, UserProfile, TurnstileDevice, WorkSchedule,
+    TelegramBotSettings, OrganizationSettings, Holiday, EmployeeLeave, BackupSettings,
 )
 from .forms import (
     EmployeeForm, DepartmentForm, AccessLogForm, UserCreateForm, UserEditForm,
     TurnstileDeviceForm, WorkScheduleForm, TelegramBotSettingsForm,
+    OrganizationSettingsForm, HolidayForm, EmployeeLeaveForm, BackupSettingsForm,
 )
 from .decorators import admin_required, hr_required, security_required
 from .hikvision_service import (
@@ -30,6 +35,7 @@ from .hikvision_service import (
     get_auto_sync_status,
     sync_all_turnstile_logs,
     fetch_logs_from_turnstile,
+    fetch_employee_face_photo,
     remote_door_control,
     test_terminal_connection,
     sync_device_time,
@@ -41,6 +47,8 @@ from .attendance_calculator import (
     calculate_employee_attendance_report,
     _compute_daily_metrics_from_logs,
     get_local_date_range_bounds,
+    get_holiday_dates_in_range,
+    get_employee_leave_dates_map,
 )
 from .export_import_service import (
     export_report_to_excel,
@@ -53,6 +61,13 @@ from .telegram_service import (
     notify_access_logs_async,
     send_test_telegram_message,
     discover_telegram_chats,
+    send_daily_summary_report,
+    send_monthly_summary_report,
+)
+from .backup_service import (
+    create_database_backup,
+    get_effective_backup_dir,
+    list_backup_files,
 )
 
 
@@ -209,7 +224,7 @@ def employee_list(request):
 def employee_create(request):
     """Yangi xodim qo'shish."""
     if request.method == "POST":
-        form = EmployeeForm(request.POST)
+        form = EmployeeForm(request.POST, request.FILES)
         if form.is_valid():
             form.save()
             messages.success(request, "Xodim muvaffaqiyatli qo'shildi!")
@@ -229,7 +244,7 @@ def employee_edit(request, pk):
     """Xodim ma'lumotlarini tahrirlash."""
     employee = get_object_or_404(Employee, pk=pk)
     if request.method == "POST":
-        form = EmployeeForm(request.POST, instance=employee)
+        form = EmployeeForm(request.POST, request.FILES, instance=employee)
         if form.is_valid():
             form.save()
             messages.success(request, "Xodim ma'lumotlari yangilandi!")
@@ -310,6 +325,7 @@ def employee_detail(request, pk):
         "was_present": day_att["was_present"],
         "attendance_days": attendance_days,
         "daily_history": daily_history,
+        "available_dates_json": _get_available_log_dates_json(employee=employee),
         "current_page": "employees",
     })
 
@@ -321,9 +337,10 @@ def employee_detail(request, pk):
 @security_required
 def turnstile_page(request):
     """Turniket sahifasi — karta skanerlash va tezkor ro'yxatdan o'tkazish."""
-    today = date.today()
+    today = timezone.localtime(timezone.now()).date()
+    start_dt, end_dt = get_local_date_range_bounds(today, today)
     recent_scans = (
-        AccessLog.objects.filter(timestamp__date=today)
+        AccessLog.objects.filter(timestamp__gte=start_dt, timestamp__lte=end_dt)
         .select_related("employee", "employee__department")
         .order_by("-timestamp")[:20]
     )
@@ -351,10 +368,12 @@ def scan_card(request):
     if not card_uid:
         return JsonResponse({"success": False, "error": "Karta UID kiritilmagan"})
 
-    # Xodimni qidirish
-    try:
-        employee = Employee.objects.select_related("department").get(card_uid=card_uid)
-    except Employee.DoesNotExist:
+    # Xodimni avval karta UID, topilmasa tabel raqami bo'yicha qidirish
+    employee = (
+        Employee.objects.select_related("department", "schedule").filter(card_uid=card_uid).first()
+        or Employee.objects.select_related("department", "schedule").filter(tab_number=card_uid).first()
+    )
+    if not employee:
         if isinstance(data, dict) and data.get("auto_enroll"):
             general_dept, _ = Department.objects.get_or_create(name="Umumiy bo'lim")
             new_tab = f"T-{card_uid[-4:]}"
@@ -368,7 +387,7 @@ def scan_card(request):
         else:
             return JsonResponse({
                 "success": False,
-                "error": "Bu karta tizimda topilmadi",
+                "error": "Bu karta yoki tabel raqami tizimda topilmadi",
                 "not_found": True,
                 "card_uid": card_uid,
             })
@@ -380,20 +399,22 @@ def scan_card(request):
         })
 
     # Oxirgi harakatga qarab KIRISH/CHIQISH aniqlash
-    today = date.today()
+    now = timezone.now()
+    today = timezone.localtime(now).date()
+    start_dt, end_dt = get_local_date_range_bounds(today, today)
     last_log = (
-        AccessLog.objects.filter(employee=employee, timestamp__date=today)
+        AccessLog.objects.filter(employee=employee, timestamp__gte=start_dt, timestamp__lte=end_dt)
         .order_by("-timestamp")
         .first()
     )
 
     action = "CHIQISH" if (last_log and last_log.action == "KIRISH") else "KIRISH"
-    now = timezone.now()
 
     log = AccessLog.objects.create(employee=employee, action=action, timestamp=now)
     notify_access_logs_async([log], enforce_recency=False)
 
-    is_late = action == "KIRISH" and timezone.localtime(now).time() > employee.effective_work_start
+    local_now = timezone.localtime(now)
+    is_late = action == "KIRISH" and local_now.time() > employee.effective_work_start
 
     return JsonResponse({
         "success": True,
@@ -406,7 +427,7 @@ def scan_card(request):
         },
         "action": action,
         "action_label": "KIRISH ✅" if action == "KIRISH" else "CHIQISH 🚪",
-        "time": now.strftime("%H:%M:%S"),
+        "time": local_now.strftime("%H:%M:%S"),
         "is_late": is_late,
     })
 
@@ -464,6 +485,17 @@ def quick_register(request):
 # ╔═══════════════════════════════════════════════════════════╗
 # ║                 KIRISH/CHIQISH JURNALI                   ║
 # ╚═══════════════════════════════════════════════════════════╝
+
+def _get_available_log_dates_json(employee=None) -> str:
+    """Bazada logi mavjud sanalarni {'YYYY-MM-DD': count} JSON ko'rinishida qaytaradi."""
+    qs = AccessLog.objects.all()
+    if employee is not None:
+        qs = qs.filter(employee=employee)
+    counts = {}
+    for ts in qs.values_list("timestamp", flat=True):
+        d_str = timezone.localtime(ts).date().isoformat()
+        counts[d_str] = counts.get(d_str, 0) + 1
+    return json.dumps(counts)
 
 def _build_filtered_logs_queryset(request):
     """Jurnal sahifasi va Excel/PDF eksport uchun umumiy filtrlangan queryset."""
@@ -592,6 +624,7 @@ def access_log_list(request):
         "departments": departments,
         "per_page": per_page,
         "query_string": query_string,
+        "available_dates_json": _get_available_log_dates_json(),
         "current_page": "logs",
     })
 
@@ -668,6 +701,7 @@ def attendance_edit(request, pk):
         "last_exit": day_att["last_exit"],
         "total_hours": day_att["worked_hours_str"],
         "form": form,
+        "available_dates_json": _get_available_log_dates_json(employee=employee),
         "current_page": "employees",
     })
 
@@ -777,12 +811,14 @@ def _build_report_context(request):
     employees = list(emp_qs)
 
     effective_end = min(end_date, today)
+    holidays = get_holiday_dates_in_range(start_date, effective_end) if effective_end >= start_date else set()
     if effective_end < start_date:
         total_work_days = 0
     else:
         total_work_days = sum(
             1 for i in range((effective_end - start_date).days + 1)
             if (start_date + timedelta(days=i)).weekday() < 5
+            and (start_date + timedelta(days=i)) not in holidays
         )
 
     # Barcha xodimlar loglarini bitta tezkor SQL so'rov bilan lokal vaqt chegarasida yuklaymiz
@@ -802,6 +838,8 @@ def _build_report_context(request):
         for l in all_logs:
             logs_by_emp[l.employee_id].append(l)
 
+    leaves_map = get_employee_leave_dates_map(emp_ids, start_date, effective_end) if (emp_ids and effective_end >= start_date) else {}
+
     report_data = []
     for emp in employees:
         rep = calculate_employee_attendance_report(
@@ -809,6 +847,8 @@ def _build_report_context(request):
             start_date,
             end_date,
             prefetched_logs=logs_by_emp.get(emp.id, []),
+            holiday_dates=holidays,
+            leave_dates=leaves_map.get(emp.id, set()),
         )
         if status_filter == "present" and rep["work_days"] == 0:
             continue
@@ -823,12 +863,16 @@ def _build_report_context(request):
     total_seconds_sum = sum(r.get("total_worked_seconds", 0) for r in report_data)
     summary_hours = f"{total_seconds_sum // 3600}:{(total_seconds_sum % 3600) // 60:02d}"
 
+    org = OrganizationSettings.objects.filter(pk=1).first()
+    company_name = org.company_name if org else ""
+
     return {
         "report_data": report_data,
         "start_date": start_date,
         "end_date": end_date,
         "total_work_days": total_work_days,
         "department_name": department_name,
+        "company_name": company_name,
         "selected_department": department_id,
         "query": query,
         "status_filter": status_filter,
@@ -846,6 +890,7 @@ def reports(request):
     departments = Department.objects.all()
     ctx.update({
         "departments": departments,
+        "available_dates_json": _get_available_log_dates_json(),
         "current_page": "reports",
     })
     return render(request, "core/reports.html", ctx)
@@ -861,6 +906,7 @@ def reports_export_excel(request):
         ctx["end_date"],
         ctx["total_work_days"],
         department_name=ctx["department_name"],
+        company_name=ctx["company_name"],
     )
 
 
@@ -874,6 +920,7 @@ def reports_export_pdf(request):
         ctx["end_date"],
         ctx["total_work_days"],
         department_name=ctx["department_name"],
+        company_name=ctx["company_name"],
     )
 
 
@@ -1063,6 +1110,17 @@ def ivms_event_webhook(request):
 # ║                  AUTENTIFIKATSIYA                         ║
 # ╚═══════════════════════════════════════════════════════════╝
 
+def _is_default_admin_password_active() -> bool:
+    """Admin foydalanuvchisi hali standart 'admin123' parolidan foydalanayotganini tekshiradi."""
+    admin_user = User.objects.filter(username="admin").first()
+    if not admin_user:
+        return False
+    if admin_user.check_password("admin123"):
+        return True
+    profile = getattr(admin_user, "profile", None)
+    return bool(profile and profile.must_change_password)
+
+
 def user_login(request):
     """Tizimga kirish sahifasi."""
     if request.user.is_authenticated:
@@ -1075,6 +1133,20 @@ def user_login(request):
         if user is not None:
             if user.is_active:
                 login(request, user)
+                profile, _ = UserProfile.objects.get_or_create(user=user)
+                is_admin_default = (user.is_superuser or profile.is_admin) and (
+                    user.check_password("admin123") or profile.must_change_password
+                )
+                if is_admin_default:
+                    if not profile.must_change_password:
+                        profile.must_change_password = True
+                        profile.save(update_fields=["must_change_password"])
+                    messages.warning(
+                        request,
+                        "Xavfsizlik uchun dastlabki parolni yangi maxfiy parolga o'zgartiring!",
+                    )
+                    return redirect("change_password")
+
                 messages.success(request, f"Xush kelibsiz, {user.first_name or user.username}!")
                 next_url = request.GET.get("next") or request.POST.get("next") or "dashboard"
                 return redirect(next_url)
@@ -1083,7 +1155,43 @@ def user_login(request):
         else:
             messages.error(request, "Login yoki parol noto'g'ri!")
 
-    return render(request, "core/login.html")
+    return render(request, "core/login.html", {
+        "show_default_credentials": _is_default_admin_password_active(),
+    })
+
+
+@login_required
+def change_password_view(request):
+    """Parolni almashtirish sahifasi (birinchi kirishda majburiy, keyin ixtiyoriy)."""
+    profile, _ = UserProfile.objects.get_or_create(user=request.user)
+    is_forced = bool(profile.must_change_password)
+
+    if request.method == "POST":
+        current_password = request.POST.get("current_password", "")
+        new_password = request.POST.get("new_password", "").strip()
+        confirm_password = request.POST.get("confirm_password", "").strip()
+
+        if not request.user.check_password(current_password):
+            messages.error(request, "Joriy parol noto'g'ri kiritildi!")
+        elif len(new_password) < 6:
+            messages.error(request, "Yangi parol kamida 6 ta belgidan iborat bo'lishi kerak!")
+        elif new_password != confirm_password:
+            messages.error(request, "Yangi parol va tasdiqlash paroli bir xil emas!")
+        elif new_password == "admin123" or new_password == current_password:
+            messages.error(request, "Iltimos, dastlabki paroldan farqli yangi maxfiy parol kiriting!")
+        else:
+            request.user.set_password(new_password)
+            request.user.save()
+            update_session_auth_hash(request, request.user)
+            profile.must_change_password = False
+            profile.save(update_fields=["must_change_password"])
+            messages.success(request, "Parolingiz muvaffaqiyatli yangilandi!")
+            return redirect("dashboard")
+
+    return render(request, "core/change_password.html", {
+        "is_forced": is_forced,
+        "current_page": "change_password",
+    })
 
 
 def user_logout(request):
@@ -1148,6 +1256,8 @@ def user_edit(request, pk):
             new_password = form.cleaned_data.get("new_password")
             if new_password:
                 user.set_password(new_password)
+                if new_password != "admin123":
+                    target_profile.must_change_password = False
             user.save()
 
             target_profile.role = form.cleaned_data["role"]
@@ -1599,6 +1709,243 @@ def telegram_discover_chats_view(request):
     if not ok:
         return JsonResponse({"success": False, "error": err, "chats": []})
     return JsonResponse({"success": True, "chats": chats})
+
+
+@admin_required
+@require_POST
+def telegram_send_daily_report_view(request):
+    """Bugungi kunlik hisobotni hoziroq Telegramga yuborish."""
+    ok, msg = send_daily_summary_report(force=True)
+    if ok:
+        messages.success(request, msg)
+    else:
+        messages.error(request, msg)
+    return redirect("telegram_settings")
+
+
+@admin_required
+@require_POST
+def telegram_send_monthly_report_view(request):
+    """Oylik Excel hisobotni hoziroq Telegramga yuborish."""
+    ok, msg = send_monthly_summary_report(force=True)
+    if ok:
+        messages.success(request, msg)
+    else:
+        messages.error(request, msg)
+    return redirect("telegram_settings")
+
+
+# ╔═══════════════════════════════════════════════════════════╗
+# ║         TASHKILOT & LOGO / XODIM RASMI / MEDIA            ║
+# ╚═══════════════════════════════════════════════════════════╝
+
+def organization_logo_view(request):
+    """Yuklangan mijoz tashkilot logotipini berish (login sahifasi uchun ham ochiq)."""
+    org = OrganizationSettings.objects.filter(pk=1).first()
+    if not org or not org.logo:
+        raise Http404("Logo topilmadi")
+    try:
+        file_path = org.logo.path
+        ctype, _ = mimetypes.guess_type(file_path)
+        return FileResponse(open(file_path, "rb"), content_type=ctype or "image/png")
+    except Exception:
+        raise Http404("Logo fayli mavjud emas")
+
+
+@login_required
+def employee_photo_view(request, pk):
+    """Xodim rasmini ko'rsatish; bazada bo'lmasa turniketdan yuklab keshlaydi."""
+    employee = get_object_or_404(Employee, pk=pk)
+    refresh = request.GET.get("refresh") == "1"
+
+    if employee.photo and not refresh:
+        try:
+            file_path = employee.photo.path
+            ctype, _ = mimetypes.guess_type(file_path)
+            return FileResponse(open(file_path, "rb"), content_type=ctype or "image/jpeg")
+        except Exception:
+            pass
+
+    if refresh or not employee.photo:
+        jpg_bytes = fetch_employee_face_photo(employee.tab_number)
+        if jpg_bytes:
+            filename = f"emp_{employee.id}_{employee.tab_number}.jpg"
+            employee.photo.save(filename, ContentFile(jpg_bytes), save=True)
+            return HttpResponse(jpg_bytes, content_type="image/jpeg")
+
+    if employee.photo:
+        try:
+            file_path = employee.photo.path
+            ctype, _ = mimetypes.guess_type(file_path)
+            return FileResponse(open(file_path, "rb"), content_type=ctype or "image/jpeg")
+        except Exception:
+            pass
+
+    raise Http404("Xodim rasmi topilmadi")
+
+
+@admin_required
+def organization_settings_view(request):
+    """Mijoz tashkiloti nomi va logotipini sozlash (Smart Control asosiy logodan keyin ko'rinadi)."""
+    org = OrganizationSettings.get_solo()
+    if request.method == "POST":
+        form = OrganizationSettingsForm(request.POST, request.FILES, instance=org)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Tashkilot ma'lumotlari va logotipi saqlandi!")
+            return redirect("organization_settings")
+    else:
+        form = OrganizationSettingsForm(instance=org)
+
+    return render(request, "core/organization_settings.html", {
+        "form": form,
+        "org_obj": org,
+        "current_page": "organization_settings",
+    })
+
+
+# ╔═══════════════════════════════════════════════════════════╗
+# ║            BAYRAMLAR VA XODIM TA'TILLARI                  ║
+# ╚═══════════════════════════════════════════════════════════╝
+
+@hr_required
+def holidays_leaves_view(request):
+    """Bayram kunlari hamda xodimlarning ta'til/kasallik/sababli kunlari boshqaruvi."""
+    holidays = Holiday.objects.all().order_by("date")
+    leaves = EmployeeLeave.objects.select_related("employee", "employee__department").all()[:100]
+    holiday_form = HolidayForm()
+    leave_form = EmployeeLeaveForm()
+    leave_form.fields["employee"].queryset = Employee.objects.filter(is_active=True).order_by("full_name")
+
+    return render(request, "core/holidays_leaves.html", {
+        "holidays": holidays,
+        "leaves": leaves,
+        "holiday_form": holiday_form,
+        "leave_form": leave_form,
+        "available_dates_json": _get_available_log_dates_json(),
+        "current_page": "holidays_leaves",
+    })
+
+
+@hr_required
+@require_POST
+def holiday_create_view(request):
+    form = HolidayForm(request.POST)
+    if form.is_valid():
+        h = form.save()
+        messages.success(request, f"«{h.name}» ({h.date:%d.%m.%Y}) bayram/dam olish kuni qo'shildi!")
+    else:
+        messages.error(request, "Bayram kunini saqlashda xatolik (bu sana allaqachon kiritilgan bo'lishi mumkin).")
+    return redirect("holidays_leaves")
+
+
+@hr_required
+@require_POST
+def holiday_delete_view(request, pk):
+    h = get_object_or_404(Holiday, pk=pk)
+    name = h.name
+    h.delete()
+    messages.success(request, f"«{name}» o'chirildi.")
+    return redirect("holidays_leaves")
+
+
+@hr_required
+@require_POST
+def leave_create_view(request):
+    form = EmployeeLeaveForm(request.POST)
+    if form.is_valid():
+        lv = form.save()
+        messages.success(
+            request,
+            f"{lv.employee.full_name} uchun {lv.get_leave_type_display()} ({lv.start_date:%d.%m}–{lv.end_date:%d.%m.%Y}) saqlandi!",
+        )
+    else:
+        err = "; ".join(str(e) for errs in form.errors.values() for e in errs)
+        messages.error(request, err or "Ta'til/sababli kunni saqlashda xatolik!")
+    return redirect("holidays_leaves")
+
+
+@hr_required
+@require_POST
+def leave_delete_view(request, pk):
+    lv = get_object_or_404(EmployeeLeave, pk=pk)
+    lv.delete()
+    messages.success(request, "Yozuv o'chirildi.")
+    return redirect("holidays_leaves")
+
+
+# ╔═══════════════════════════════════════════════════════════╗
+# ║               ZAXIRA NUSXA (BACKUP) BOSHQARUVI            ║
+# ╚═══════════════════════════════════════════════════════════╝
+
+@admin_required
+def backup_settings_view(request):
+    """Ma'lumotlar bazasi zaxira nusxasi (Backup) sozlamalari va boshqaruvi."""
+    cfg = BackupSettings.get_solo()
+    if request.method == "POST":
+        form = BackupSettingsForm(request.POST, instance=cfg)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Zaxira nusxa (Backup) sozlamalari saqlandi!")
+            return redirect("backup_settings")
+    else:
+        form = BackupSettingsForm(instance=cfg)
+
+    effective_dir = str(get_effective_backup_dir(cfg))
+    backups = list_backup_files(cfg)
+
+    return render(request, "core/backup_settings.html", {
+        "form": form,
+        "backup_cfg": cfg,
+        "effective_dir": effective_dir,
+        "backups": backups,
+        "current_page": "backup_settings",
+    })
+
+
+@admin_required
+@require_POST
+def backup_run_now_view(request):
+    """Darhol qo'lda zaxira nusxa yaratish (formadagi papka ko'rsatilgan bo'lsa uni ham inobatga oladi)."""
+    cfg = BackupSettings.get_solo()
+    custom_dir = request.POST.get("backup_dir")
+    if custom_dir is not None:
+        cfg.backup_dir = custom_dir.strip()
+        cfg.save(update_fields=["backup_dir", "updated_at"])
+    send_tg = request.POST.get("send_to_telegram") == "on" if "send_to_telegram" in request.POST else None
+    ok, msg, _ = create_database_backup(cfg, send_telegram=send_tg)
+    if ok:
+        messages.success(request, msg)
+    else:
+        messages.error(request, msg)
+    return redirect("backup_settings")
+
+
+@admin_required
+def backup_download_view(request, filename):
+    """Zaxira faylini brauzerdan yuklab olish (path traversal himoyasi bilan)."""
+    if Path(filename).name != filename or not filename.endswith(".sqlite3"):
+        raise Http404("Noto'g'ri fayl nomi")
+    target = get_effective_backup_dir() / filename
+    if not target.exists() or not target.is_file():
+        raise Http404("Zaxira fayli topilmadi")
+    return FileResponse(open(target, "rb"), as_attachment=True, filename=filename)
+
+
+@admin_required
+@require_POST
+def backup_delete_view(request, filename):
+    """Zaxira faylini o'chirish."""
+    if Path(filename).name != filename or not filename.endswith(".sqlite3"):
+        messages.error(request, "Noto'g'ri fayl nomi!")
+        return redirect("backup_settings")
+    target = get_effective_backup_dir() / filename
+    if target.exists() and target.is_file():
+        target.unlink()
+        messages.success(request, f"«{filename}» zaxira fayli o'chirildi.")
+    else:
+        messages.error(request, "Fayl topilmadi.")
+    return redirect("backup_settings")
 
 
 

@@ -1,0 +1,460 @@
+<style>
+    .sc-dp-wrap {
+        position: relative;
+        width: 100%;
+    }
+    .sc-dp-display {
+        cursor: pointer !important;
+        background-color: #ffffff !important;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.9rem;
+    }
+    .sc-dp-btn {
+        cursor: pointer;
+    }
+    .sc-dp-popup {
+        position: absolute;
+        z-index: 2050;
+        width: 300px;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 0.75rem;
+        box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+        padding: 0.75rem;
+        display: none;
+        user-select: none;
+    }
+    .sc-dp-popup.show {
+        display: block;
+    }
+    .sc-dp-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.35rem;
+        margin-bottom: 0.5rem;
+    }
+    .sc-dp-nav-btn {
+        border: 1px solid #e2e8f0;
+        background: #f8fafc;
+        color: #334155;
+        width: 30px;
+        height: 30px;
+        border-radius: 0.4rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        font-size: 0.85rem;
+    }
+    .sc-dp-nav-btn:hover {
+        background: #e2e8f0;
+    }
+    .sc-dp-selects {
+        display: flex;
+        align-items: center;
+        gap: 0.25rem;
+        flex: 1;
+        justify-content: center;
+    }
+    .sc-dp-select {
+        border: 1px solid #e2e8f0;
+        border-radius: 0.4rem;
+        padding: 0.2rem 0.35rem;
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: #1e293b;
+        background: #f8fafc;
+        cursor: pointer;
+    }
+    .sc-dp-weekdays,
+    .sc-dp-grid {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 3px;
+        text-align: center;
+    }
+    .sc-dp-weekdays div {
+        font-size: 0.72rem;
+        font-weight: 700;
+        color: #64748b;
+        padding: 0.25rem 0;
+    }
+    .sc-dp-weekdays div.is-weekend {
+        color: #ef4444;
+    }
+    .sc-dp-day {
+        position: relative;
+        height: 34px;
+        border: 1px solid transparent;
+        border-radius: 0.45rem;
+        background: transparent;
+        font-size: 0.82rem;
+        font-weight: 500;
+        color: #1e293b;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+        transition: all 0.12s ease;
+    }
+    .sc-dp-day:hover {
+        background: #f1f5f9;
+        border-color: #cbd5e1;
+    }
+    .sc-dp-day.is-other-month {
+        color: #94a3b8;
+        opacity: 0.55;
+    }
+    .sc-dp-day.has-data {
+        background-color: #dcfce7;
+        color: #15803d;
+        font-weight: 700;
+        border-color: #bbf7d0;
+    }
+    .sc-dp-day.has-data:hover {
+        background-color: #bbf7d0;
+    }
+    .sc-dp-day.has-data::after {
+        content: "";
+        position: absolute;
+        bottom: 3px;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background-color: #16a34a;
+    }
+    .sc-dp-day.is-today {
+        border: 1.5px solid #3b82f6;
+    }
+    .sc-dp-day.is-selected {
+        background-color: #2563eb !important;
+        color: #ffffff !important;
+        border-color: #1d4ed8 !important;
+        font-weight: 700;
+    }
+    .sc-dp-day.is-selected.has-data::after {
+        background-color: #ffffff;
+    }
+    .sc-dp-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 0.6rem;
+        padding-top: 0.5rem;
+        border-top: 1px solid #e2e8f0;
+        font-size: 0.74rem;
+        color: #475569;
+    }
+    .sc-dp-legend {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+    }
+    .sc-dp-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: #16a34a;
+        display: inline-block;
+        box-shadow: 0 0 0 2px #dcfce7;
+    }
+    .sc-dp-actions {
+        display: flex;
+        gap: 0.35rem;
+    }
+    .sc-dp-action-btn {
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        color: #1e293b;
+        border-radius: 0.35rem;
+        padding: 0.15rem 0.5rem;
+        font-size: 0.74rem;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .sc-dp-action-btn:hover {
+        background: #e2e8f0;
+    }
+</style>
+
+<script>
+(function () {
+    const LANG = "{{ current_lang|default:'uz' }}";
+    const MONTHS = LANG === "ru"
+        ? ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
+        : ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"];
+    const WEEKDAYS = LANG === "ru"
+        ? ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+        : ["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"];
+    const LABEL_HAS_DATA = LANG === "ru" ? "Есть отчёт" : "Hisobot bor";
+    const LABEL_RECORDS = LANG === "ru" ? "зап." : "ta yozuv";
+    const LABEL_TODAY = LANG === "ru" ? "Сегодня" : "Bugun";
+    const LABEL_PLACEHOLDER = LANG === "ru" ? "дд.мм.гггг" : "kk.oo.yyyy";
+
+    function pad2(n) {
+        return String(n).padStart(2, "0");
+    }
+
+    function formatISO(y, m, d) {
+        return `${y}-${pad2(m + 1)}-${pad2(d)}`;
+    }
+
+    function formatDisplay(isoStr) {
+        if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return "";
+        const [y, m, d] = isoStr.split("-");
+        return `${d}.${m}.${y}`;
+    }
+
+    function parseISO(isoStr) {
+        if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return null;
+        const [y, m, d] = isoStr.split("-").map(Number);
+        return new Date(y, m - 1, d);
+    }
+
+    let activePopup = null;
+
+    function closeActivePopup() {
+        if (activePopup) {
+            activePopup.classList.remove("show");
+            activePopup = null;
+        }
+    }
+
+    document.addEventListener("click", function (e) {
+        if (activePopup && !activePopup.contains(e.target) && !e.target.closest(".sc-dp-wrap")) {
+            closeActivePopup();
+        }
+    });
+
+    document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") closeActivePopup();
+    });
+
+    window.initSmartDatePickers = function (datesMap) {
+        const dataMap = datesMap || {};
+        const inputs = document.querySelectorAll('input[data-sc-date="1"]');
+        if (!inputs.length) return;
+
+        // Umumiy popup yaratish
+        let popup = document.getElementById("scSmartDatePickerPopup");
+        if (!popup) {
+            popup = document.createElement("div");
+            popup.id = "scSmartDatePickerPopup";
+            popup.className = "sc-dp-popup";
+            document.body.appendChild(popup);
+        }
+
+        const todayObj = new Date();
+        const todayISO = formatISO(todayObj.getFullYear(), todayObj.getMonth(), todayObj.getDate());
+
+        // Yillar ro'yxatini tuzish (bazadagi eng eski yildan hozirgi + 1 yilgacha)
+        let minYear = todayObj.getFullYear() - 2;
+        let maxYear = todayObj.getFullYear() + 1;
+        Object.keys(dataMap).forEach(k => {
+            const yr = parseInt(k.slice(0, 4), 10);
+            if (!isNaN(yr)) {
+                if (yr < minYear) minYear = yr;
+                if (yr > maxYear) maxYear = yr;
+            }
+        });
+
+        inputs.forEach(function (origInput) {
+            if (origInput.dataset.scInitialized === "1") return;
+            origInput.dataset.scInitialized = "1";
+
+            // Original inputni saqlab qolib yashiramiz (forma va onchange ishlashi uchun)
+            origInput.classList.add("d-none");
+
+            const wrap = document.createElement("div");
+            wrap.className = "sc-dp-wrap";
+
+            const group = document.createElement("div");
+            group.className = "input-group";
+
+            const displayInput = document.createElement("input");
+            displayInput.type = "text";
+            displayInput.readOnly = true;
+            displayInput.className = "form-control sc-dp-display";
+            displayInput.placeholder = LABEL_PLACEHOLDER;
+            displayInput.value = formatDisplay(origInput.value);
+
+            const calBtn = document.createElement("button");
+            calBtn.type = "button";
+            calBtn.className = "btn btn-outline-secondary sc-dp-btn";
+            calBtn.innerHTML = '<i class="fa-regular fa-calendar"></i>';
+            calBtn.setAttribute("aria-label", "Kalendar");
+
+            group.appendChild(displayInput);
+            group.appendChild(calBtn);
+            wrap.appendChild(group);
+            origInput.parentNode.insertBefore(wrap, origInput.nextSibling);
+
+            let viewYear = todayObj.getFullYear();
+            let viewMonth = todayObj.getMonth();
+
+            function openPicker() {
+                const parsed = parseISO(origInput.value);
+                if (parsed) {
+                    viewYear = parsed.getFullYear();
+                    viewMonth = parsed.getMonth();
+                } else {
+                    viewYear = todayObj.getFullYear();
+                    viewMonth = todayObj.getMonth();
+                }
+                renderCalendar();
+
+                const rect = wrap.getBoundingClientRect();
+                const popupWidth = 300;
+                let leftPos = rect.left + window.scrollX;
+                if (leftPos + popupWidth > window.innerWidth + window.scrollX - 12) {
+                    leftPos = Math.max(8, window.innerWidth + window.scrollX - popupWidth - 12);
+                }
+                popup.style.top = `${rect.bottom + window.scrollY + 4}px`;
+                popup.style.left = `${leftPos}px`;
+                popup.classList.add("show");
+                activePopup = popup;
+            }
+
+            function renderCalendar() {
+                const selectedISO = origInput.value || "";
+
+                let yearOpts = "";
+                for (let y = minYear; y <= maxYear; y++) {
+                    yearOpts += `<option value="${y}" ${y === viewYear ? "selected" : ""}>${y}</option>`;
+                }
+                let monthOpts = "";
+                MONTHS.forEach((mName, idx) => {
+                    monthOpts += `<option value="${idx}" ${idx === viewMonth ? "selected" : ""}>${mName}</option>`;
+                });
+
+                const firstDay = new Date(viewYear, viewMonth, 1);
+                const startWeekday = (firstDay.getDay() + 6) % 7; // Dushanba = 0
+                const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+                const daysInPrev = new Date(viewYear, viewMonth, 0).getDate();
+
+                let daysHtml = "";
+                // Oldingi oy kunlari
+                for (let i = startWeekday - 1; i >= 0; i--) {
+                    const d = daysInPrev - i;
+                    const pm = viewMonth === 0 ? 11 : viewMonth - 1;
+                    const py = viewMonth === 0 ? viewYear - 1 : viewYear;
+                    const iso = formatISO(py, pm, d);
+                    const cnt = dataMap[iso] || 0;
+                    const cls = ["sc-dp-day", "is-other-month"];
+                    if (cnt > 0) cls.push("has-data");
+                    if (iso === selectedISO) cls.push("is-selected");
+                    daysHtml += `<button type="button" class="${cls.join(" ")}" data-iso="${iso}" title="${cnt > 0 ? `${LABEL_HAS_DATA}: ${cnt} ${LABEL_RECORDS}` : iso}">${d}</button>`;
+                }
+
+                // Joriy oy kunlari
+                for (let d = 1; d <= daysInMonth; d++) {
+                    const iso = formatISO(viewYear, viewMonth, d);
+                    const cnt = dataMap[iso] || 0;
+                    const cls = ["sc-dp-day"];
+                    if (cnt > 0) cls.push("has-data");
+                    if (iso === todayISO) cls.push("is-today");
+                    if (iso === selectedISO) cls.push("is-selected");
+                    daysHtml += `<button type="button" class="${cls.join(" ")}" data-iso="${iso}" title="${cnt > 0 ? `${LABEL_HAS_DATA}: ${cnt} ${LABEL_RECORDS}` : iso}">${d}</button>`;
+                }
+
+                // Keyingi oy kunlari (42 katakgacha)
+                const totalCells = startWeekday + daysInMonth;
+                const trailing = totalCells % 7 === 0 ? 0 : 7 - (totalCells % 7);
+                for (let d = 1; d <= trailing; d++) {
+                    const nm = viewMonth === 11 ? 0 : viewMonth + 1;
+                    const ny = viewMonth === 11 ? viewYear + 1 : viewYear;
+                    const iso = formatISO(ny, nm, d);
+                    const cnt = dataMap[iso] || 0;
+                    const cls = ["sc-dp-day", "is-other-month"];
+                    if (cnt > 0) cls.push("has-data");
+                    if (iso === selectedISO) cls.push("is-selected");
+                    daysHtml += `<button type="button" class="${cls.join(" ")}" data-iso="${iso}" title="${cnt > 0 ? `${LABEL_HAS_DATA}: ${cnt} ${LABEL_RECORDS}` : iso}">${d}</button>`;
+                }
+
+                const weekdaysHtml = WEEKDAYS.map((w, idx) =>
+                    `<div class="${idx >= 5 ? "is-weekend" : ""}">${w}</div>`
+                ).join("");
+
+                popup.innerHTML = `
+                    <div class="sc-dp-header">
+                        <button type="button" class="sc-dp-nav-btn" data-nav="prev" title="Oldingi oy"><i class="fa-solid fa-chevron-left"></i></button>
+                        <div class="sc-dp-selects">
+                            <select class="sc-dp-select" data-role="month">${monthOpts}</select>
+                            <select class="sc-dp-select" data-role="year">${yearOpts}</select>
+                        </div>
+                        <button type="button" class="sc-dp-nav-btn" data-nav="next" title="Keyingi oy"><i class="fa-solid fa-chevron-right"></i></button>
+                    </div>
+                    <div class="sc-dp-weekdays">${weekdaysHtml}</div>
+                    <div class="sc-dp-grid">${daysHtml}</div>
+                    <div class="sc-dp-footer">
+                        <span class="sc-dp-legend"><span class="sc-dp-dot"></span> ${LABEL_HAS_DATA}</span>
+                        <div class="sc-dp-actions">
+                            <button type="button" class="sc-dp-action-btn" data-nav="today">${LABEL_TODAY}</button>
+                        </div>
+                    </div>
+                `;
+
+                popup.querySelector('[data-nav="prev"]').addEventListener("click", function (ev) {
+                    ev.stopPropagation();
+                    viewMonth--;
+                    if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+                    renderCalendar();
+                });
+
+                popup.querySelector('[data-nav="next"]').addEventListener("click", function (ev) {
+                    ev.stopPropagation();
+                    viewMonth++;
+                    if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+                    renderCalendar();
+                });
+
+                popup.querySelector('[data-role="month"]').addEventListener("change", function (ev) {
+                    ev.stopPropagation();
+                    viewMonth = parseInt(this.value, 10);
+                    renderCalendar();
+                });
+
+                popup.querySelector('[data-role="year"]').addEventListener("change", function (ev) {
+                    ev.stopPropagation();
+                    viewYear = parseInt(this.value, 10);
+                    renderCalendar();
+                });
+
+                popup.querySelector('[data-nav="today"]').addEventListener("click", function (ev) {
+                    ev.stopPropagation();
+                    selectDate(todayISO);
+                });
+
+                popup.querySelectorAll(".sc-dp-day").forEach(btn => {
+                    btn.addEventListener("click", function (ev) {
+                        ev.stopPropagation();
+                        selectDate(this.dataset.iso);
+                    });
+                });
+            }
+
+            function selectDate(iso) {
+                const changed = origInput.value !== iso;
+                origInput.value = iso;
+                displayInput.value = formatDisplay(iso);
+                closeActivePopup();
+                if (changed) {
+                    origInput.dispatchEvent(new Event("change", { bubbles: true }));
+                }
+            }
+
+            displayInput.addEventListener("click", function (e) {
+                e.stopPropagation();
+                openPicker();
+            });
+            calBtn.addEventListener("click", function (e) {
+                e.stopPropagation();
+                openPicker();
+            });
+        });
+    };
+})();
+</script>

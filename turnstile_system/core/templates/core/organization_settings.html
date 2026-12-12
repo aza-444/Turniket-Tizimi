@@ -1,0 +1,113 @@
+{% extends 'core/base.html' %}
+
+{% block title %}{{ t.organization_settings }} — {{ brand.name }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h2 class="h3 fw-bold text-dark mb-1">
+                <i class="fa-solid fa-building-shield text-primary me-2"></i>{{ t.organization_settings }}
+            </h2>
+            <p class="text-muted mb-0">Asosiy Smart Control logotipi yoniga mijoz tashkiloti nomi va logotipini qo'shish</p>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-12 col-lg-7">
+            <div class="card border-0 shadow-sm rounded-3">
+                <div class="card-header bg-white py-3 border-bottom">
+                    <h5 class="card-title mb-0 fw-bold text-dark">
+                        <i class="fa-solid fa-sliders text-primary me-2"></i>Tashkilot ma'lumotlari
+                    </h5>
+                </div>
+                <div class="card-body p-4">
+                    <form method="post" enctype="multipart/form-data">
+                        {% csrf_token %}
+
+                        {% if form.errors %}
+                        <div class="alert alert-danger small mb-3">
+                            {{ form.errors }}
+                        </div>
+                        {% endif %}
+
+                        <div class="mb-3">
+                            <label for="{{ form.company_name.id_for_label }}" class="form-label fw-semibold">
+                                <i class="fa-solid fa-building text-primary me-1"></i>Tashkilot nomi
+                            </label>
+                            {{ form.company_name }}
+                            <div class="form-text">Kiritilsa, chap menyuda, login sahifasida hamda Excel/PDF hisobotlar sarlavhasida chiqadi.</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="{{ form.logo.id_for_label }}" class="form-label fw-semibold">
+                                <i class="fa-regular fa-image text-success me-1"></i>Tashkilot logotipi (PNG, JPG, WEBP, SVG — max 3 MB)
+                            </label>
+                            {{ form.logo }}
+                            <div class="form-text">Tizimda birinchi asosiy <strong>Smart Control</strong> logotipi turadi, undan keyin siz yuklagan tashkilot logotipi ko'rinadi.</div>
+                        </div>
+
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-6">
+                                <label for="{{ form.phone.id_for_label }}" class="form-label fw-semibold">Tashkilot telefoni</label>
+                                {{ form.phone }}
+                            </div>
+                            <div class="col-md-6">
+                                <label for="{{ form.address.id_for_label }}" class="form-label fw-semibold">Manzil</label>
+                                {{ form.address }}
+                            </div>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary px-4 shadow-sm">
+                            <i class="fa-solid fa-floppy-disk me-1"></i>{{ t.save }}
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Jonli ikki logoli ko'rinish namunasi -->
+        <div class="col-12 col-lg-5">
+            <div class="card border-0 shadow-sm rounded-3">
+                <div class="card-header bg-white py-3 border-bottom">
+                    <h6 class="card-title mb-0 fw-bold text-dark">
+                        <i class="fa-solid fa-eye text-info me-2"></i>Logotiplar ko'rinishi (Oldindan ko'rish)
+                    </h6>
+                </div>
+                <div class="card-body p-4">
+                    <div class="p-3 rounded-3 text-white mb-3" style="background: #1e293b;">
+                        <div class="small text-white-50 mb-2">1. Asosiy mahsulot logotipi (doimiy):</div>
+                        <div class="d-flex align-items-center gap-2">
+                            {% include 'core/includes/smart_control_logo.html' with size='34' %}
+                            <div>
+                                <div class="fw-bold fs-5 lh-1">{{ brand.name }}</div>
+                                <div class="text-white-50" style="font-size: 0.7rem;">{{ brand.developer }}</div>
+                            </div>
+                        </div>
+
+                        {% if org_obj.company_name or org_obj.logo %}
+                        <hr class="border-secondary border-opacity-50 my-3">
+                        <div class="small text-white-50 mb-2">2. Mijoz tashkilot logotipi:</div>
+                        <div class="d-flex align-items-center gap-2">
+                            {% if org_obj.logo %}
+                                <img src="{% url 'organization_logo' %}?v={{ org_obj.updated_at|date:'U' }}" alt="Logo" class="rounded bg-white p-1" style="height: 36px; width: 36px; object-fit: contain;">
+                            {% else %}
+                                <div class="rounded bg-white bg-opacity-10 d-flex align-items-center justify-content-center" style="height: 36px; width: 36px;">
+                                    <i class="fa-solid fa-building text-info"></i>
+                                </div>
+                            {% endif %}
+                            <div class="fw-semibold">{{ org_obj.company_name|default:"Tashkilot nomi" }}</div>
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <div class="alert alert-light border small mb-0">
+                        <i class="fa-solid fa-circle-info text-primary me-1"></i>
+                        Asosiy <strong>Smart Control</strong> logotipi doim birinchi o'rinda saqlanadi; mijoz tashkiloti logotipi va nomi undan keyin qo'shimcha sifatida ko'rsatiladi.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Turniket Tizimi{% endblock %}</title>
+    <title>{% block title %}{{ brand.name }}{% endblock %}</title>
 
     <!-- Bootstrap 5.3.2 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-T3c6CoIi6uLrA9TneNEoa7RxnatzjcDSCmG1MXxSR1GAsXEV/Dwwykc2MPK8M2HN" crossorigin="anonymous">
@@ -241,15 +241,25 @@
             border-radius: 50rem;
         }
     </style>
+    {% block extra_css %}{% endblock %}
 </head>
 <body>
 
     <!-- Sidebar -->
     <aside class="sidebar" id="appSidebar">
-        <div class="sidebar-header">
+        <div class="sidebar-header flex-column align-items-start gap-2">
             <a href="{% url 'dashboard' %}" class="sidebar-brand">
-                <span>🏢 Turniket Tizimi</span>
+                {% include 'core/includes/smart_control_logo.html' with size='32' %}
+                <span>{{ brand.name }}</span>
             </a>
+            {% if org and org.logo or org and org.company_name %}
+            <div class="d-flex align-items-center gap-2 pt-2 border-top border-secondary border-opacity-25 w-100">
+                {% if org.logo %}
+                <img src="{% url 'organization_logo' %}?v={{ org.updated_at|date:'U' }}" alt="{{ org.company_name }}" class="rounded bg-white p-1" style="width: 26px; height: 26px; object-fit: contain;">
+                {% endif %}
+                <span class="small text-white-50 text-truncate">{{ org.company_name }}</span>
+            </div>
+            {% endif %}
         </div>
 
         <ul class="sidebar-menu">
@@ -301,11 +311,27 @@
                     <span>{{ t.departments }}</span>
                 </a>
             </li>
+            {% if request.user.is_superuser or request.user.profile.is_hr %}
+            <li class="sidebar-item">
+                <a href="{% url 'holidays_leaves' %}" class="sidebar-link {% if current_page == 'holidays_leaves' %}active{% endif %}">
+                    <i class="fa-solid fa-calendar-check"></i>
+                    <span>{{ t.holidays_leaves }}</span>
+                </a>
+            </li>
+            {% endif %}
 
             <!-- Faqat Administrator uchun Boshqaruv bo'limi -->
             {% if request.user.is_superuser or request.user.profile.is_admin %}
             <li class="sidebar-item mt-3 pt-2 border-top border-secondary border-opacity-25">
                 <small class="text-uppercase text-muted fw-bold px-3 d-block mb-1" style="font-size: 0.72rem; letter-spacing: 0.5px;">{{ t.management_section }}</small>
+                <a href="{% url 'organization_settings' %}" class="sidebar-link {% if current_page == 'organization_settings' %}active{% endif %}">
+                    <i class="fa-solid fa-building-shield text-primary"></i>
+                    <span>{{ t.organization_settings }}</span>
+                </a>
+                <a href="{% url 'backup_settings' %}" class="sidebar-link {% if current_page == 'backup_settings' %}active{% endif %}">
+                    <i class="fa-solid fa-database text-success"></i>
+                    <span>{{ t.backup_settings }}</span>
+                </a>
                 <a href="{% url 'telegram_settings' %}" class="sidebar-link {% if current_page == 'telegram_settings' %}active{% endif %}">
                     <i class="fa-brands fa-telegram text-info"></i>
                     <span>{{ t.telegram_bot }}</span>
@@ -336,6 +362,9 @@
                         {% endif %}
                     </div>
                 </div>
+                <a href="{% url 'change_password' %}" class="btn btn-sm btn-outline-light w-100 py-1 mb-1 border-light border-opacity-25">
+                    <i class="fa-solid fa-key me-1 text-warning"></i> {{ t.change_password }}
+                </a>
                 <a href="{% url 'logout' %}" class="btn btn-sm btn-outline-danger w-100 py-1 text-white border-danger border-opacity-50">
                     <i class="fa-solid fa-arrow-right-from-bracket me-1"></i> {{ t.logout }}
                 </a>
@@ -344,7 +373,17 @@
                     <i class="fa-solid fa-arrow-right-to-bracket me-1"></i> {{ t.login }}
                 </a>
             {% endif %}
-            <div class="mt-2 text-white-50" style="font-size: 0.75rem;">{{ t.app_title }} &copy; {% now "Y" %} | Aziz B</div>
+            <div class="mt-2 pt-2 border-top border-secondary border-opacity-25 text-white-50" style="font-size: 0.74rem;">
+                <div class="fw-semibold text-white">{{ brand.name }} &copy; {% now "Y" %} | {{ brand.developer }}</div>
+                <div class="mt-1 d-flex flex-column gap-1">
+                    <a href="{{ brand.telegram_url }}" target="_blank" rel="noopener" class="text-info text-decoration-none">
+                        <i class="fa-brands fa-telegram me-1"></i>{{ brand.telegram_handle }}
+                    </a>
+                    <a href="{{ brand.phone_href }}" class="text-white-50 text-decoration-none">
+                        <i class="fa-solid fa-phone text-success me-1"></i>{{ brand.phone_display }}
+                    </a>
+                </div>
+            </div>
         </div>
     </aside>
 
@@ -422,6 +461,21 @@
 
     <!-- Global Application Scripts -->
     <script>
+        function getCookie(name) {
+            let cookieValue = null;
+            if (document.cookie && document.cookie !== '') {
+                const cookies = document.cookie.split(';');
+                for (let i = 0; i < cookies.length; i++) {
+                    const cookie = cookies[i].trim();
+                    if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                        break;
+                    }
+                }
+            }
+            return cookieValue;
+        }
+
         // Real-time clock in Uzbek
         function updateLiveDateTime() {
             const clockEl = document.getElementById('currentDateTime');

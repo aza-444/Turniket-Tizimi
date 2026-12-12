@@ -32,7 +32,7 @@
                 <label class="fw-bold text-dark"><i class="fa-regular fa-calendar me-1"></i> Tahrirlanayotgan sana:</label>
             </div>
             <div class="col-auto">
-                <input type="date" name="date" class="form-control fw-bold" value="{{ selected_date|date:'Y-m-d' }}" onchange="this.form.submit()">
+                <input type="date" name="date" data-sc-date="1" class="form-control fw-bold" value="{{ selected_date|date:'Y-m-d' }}" onchange="this.form.submit()">
             </div>
             <div class="col-auto">
                 <button type="submit" class="btn btn-primary"><i class="fa-solid fa-arrows-rotate me-1"></i> Yangilash</button>
@@ -196,4 +196,13 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+{% include 'core/includes/smart_datepicker.html' %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    window.initSmartDatePickers({{ available_dates_json|default:"{}"|safe }});
+});
+</script>
 {% endblock %}

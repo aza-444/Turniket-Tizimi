@@ -1107,6 +1107,19 @@ def start_background_auto_sync(interval_seconds: int = 60):
                     "employees": emp_res,
                     "logs": log_res,
                 }
+
+                # Kunlik/oylik Telegram hisobotlari va kunlik baza zaxirasi (Backup) jadvalini tekshirish
+                try:
+                    from .telegram_service import check_and_run_scheduled_telegram_reports
+                    check_and_run_scheduled_telegram_reports()
+                except Exception as tg_rep_exc:
+                    logger.debug("Rejali Telegram hisobot xatosi: %s", tg_rep_exc)
+
+                try:
+                    from .backup_service import check_and_run_scheduled_backup
+                    check_and_run_scheduled_backup()
+                except Exception as bk_exc:
+                    logger.debug("Rejali backup xatosi: %s", bk_exc)
             except Exception as e:
                 any_offline = True
                 logger.error(f"[AVTO-SINXRONIZATSIYA] Xatolik (qayta uriniladi): {e}")

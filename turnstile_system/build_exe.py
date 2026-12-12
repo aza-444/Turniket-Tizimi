@@ -56,11 +56,13 @@ def build_pyinstaller_exe():
         "core.forms",
         "core.decorators",
         "core.context_processors",
+        "core.middleware",
         "core.translations",
         "core.hikvision_service",
         "core.attendance_calculator",
         "core.export_import_service",
         "core.telegram_service",
+        "core.backup_service",
         "core.migrations",
         "core.migrations.0001_initial",
         "core.migrations.0002_userprofile",
@@ -69,6 +71,8 @@ def build_pyinstaller_exe():
         "core.migrations.0005_alter_turnstiledevice_password",
         "core.migrations.0006_telegrambotsettings",
         "core.migrations.0007_telegrambotsettings_send_photo",
+        "core.migrations.0008_userprofile_must_change_password",
+        "core.migrations.0009_backupsettings_holiday_organizationsettings_and_more",
         "openpyxl",
         "reportlab",
         "reportlab.graphics.barcode",
@@ -175,7 +179,7 @@ InstallPrompt=
 DisplayLicense=
 FinishMessage=
 TargetName={setup_out}
-FriendlyName=Turniket Tizimi — Aziz B
+FriendlyName=Smart Control — Aziz B
 AppLaunched=TurniketTizimi.exe --install
 PostInstallCmd=<None>
 AdminQuietInstCmd=TurniketTizimi.exe --install --silent

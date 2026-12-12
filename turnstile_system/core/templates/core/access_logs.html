@@ -86,7 +86,7 @@
                     <label for="filter-start-date" class="form-label fw-semibold text-secondary small">
                         <i class="fa-regular fa-calendar-plus me-1"></i>{{ t.start_date }}
                     </label>
-                    <input type="date" id="filter-start-date" name="start_date" class="form-control" value="{% if start_date %}{{ start_date|date:'Y-m-d' }}{% endif %}">
+                    <input type="date" id="filter-start-date" name="start_date" data-sc-date="1" class="form-control" value="{% if start_date %}{{ start_date|date:'Y-m-d' }}{% endif %}">
                 </div>
 
                 <!-- Tugash sanasi -->
@@ -94,7 +94,7 @@
                     <label for="filter-end-date" class="form-label fw-semibold text-secondary small">
                         <i class="fa-regular fa-calendar-check me-1"></i>{{ t.end_date }}
                     </label>
-                    <input type="date" id="filter-end-date" name="end_date" class="form-control" value="{% if end_date %}{{ end_date|date:'Y-m-d' }}{% endif %}">
+                    <input type="date" id="filter-end-date" name="end_date" data-sc-date="1" class="form-control" value="{% if end_date %}{{ end_date|date:'Y-m-d' }}{% endif %}">
                 </div>
 
                 <!-- Qidiruv maydoni -->
@@ -314,7 +314,7 @@
                 </div>
                 <div class="modal-body">
                     <p class="small text-muted mb-3">
-                        Turniketdan yoki iVMS-4200 dan eksport qilingan <strong>.xlsx</strong> yoki <strong>.csv</strong> faylni yuklang.
+                        Turniketdan yoki Excel dasturidan eksport qilingan <strong>.xlsx</strong> yoki <strong>.csv</strong> faylni yuklang.
                         Faylda quyidagi ustunlar bo'lishi kerak:
                         <code>Tabel №</code> (yoki <code>F.I.O.</code>), <code>Sana</code>, <code>Vaqt</code>, <code>Harakat</code> (KIRISH / CHIQISH).
                     </p>
@@ -338,4 +338,13 @@
     </div>
 </div>
 {% endif %}
+{% endblock %}
+
+{% block extra_js %}
+{% include 'core/includes/smart_datepicker.html' %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    window.initSmartDatePickers({{ available_dates_json|default:"{}"|safe }});
+});
+</script>
 {% endblock %}

@@ -35,6 +35,7 @@ class WorkSchedule(models.Model):
         help_text="Ish tugashiga qadar ruxsat etilgan daqiqa"
     )
     is_default = models.BooleanField("Asosiy standart jadval", default=False)
+    work_days = models.CharField("Haftalik ish kunlari", max_length=20, default="0,1,2,3,4")
     description = models.CharField("Izoh", max_length=255, blank=True)
 
     class Meta:
@@ -57,6 +58,29 @@ class WorkSchedule(models.Model):
         total = (we - ws).total_seconds()
         lunch = max(0, (le - ls).total_seconds())
         return round((total - lunch) / 3600.0, 1)
+
+    def get_work_weekdays(self) -> set:
+        """Ishlanadigan hafta kunlari to'plamini qaytaradi (0=Du .. 6=Ya)."""
+        days = set()
+        for part in (self.work_days or "").split(","):
+            part = part.strip()
+            if part.isdigit():
+                val = int(part)
+                if 0 <= val <= 6:
+                    days.add(val)
+        return days or {0, 1, 2, 3, 4}
+
+    @property
+    def work_days_display(self) -> str:
+        days = self.get_work_weekdays()
+        if days == {0, 1, 2, 3, 4}:
+            return "5/2 (Du–Ju)"
+        if days == {0, 1, 2, 3, 4, 5}:
+            return "6/1 (Du–Sha)"
+        if days == {0, 1, 2, 3, 4, 5, 6}:
+            return "7/0 (Har kuni)"
+        names = ["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"]
+        return ", ".join(names[i] for i in sorted(days))
 
 
 class Employee(models.Model):
@@ -87,6 +111,7 @@ class Employee(models.Model):
     card_uid = models.CharField(
         "Karta UID", max_length=50, unique=True, db_index=True,
     )
+    photo = models.FileField("Xodim rasmi", upload_to="employee_photos/", blank=True, null=True)
     is_active = models.BooleanField("Faol", default=True)
     work_start = models.TimeField(
         "Ish boshlanishi", default=dt_time(9, 0),
@@ -137,6 +162,10 @@ class Employee(models.Model):
     @property
     def effective_early_tolerance(self) -> int:
         return self.schedule.early_leave_tolerance_minutes if self.schedule else 15
+
+    @property
+    def effective_work_weekdays(self) -> set:
+        return self.schedule.get_work_weekdays() if self.schedule else {0, 1, 2, 3, 4}
 
 
 class TurnstileDevice(models.Model):
@@ -241,6 +270,7 @@ class UserProfile(models.Model):
         "Foydalanuvchi roli", max_length=20, choices=ROLE_CHOICES, default=ROLE_HR
     )
     phone = models.CharField("Telefon", max_length=20, blank=True)
+    must_change_password = models.BooleanField("Parolni o'zgartirishi shart", default=False)
 
     class Meta:
         verbose_name = "Foydalanuvchi profili"
@@ -302,6 +332,12 @@ class TelegramBotSettings(models.Model):
         default=15,
         help_text="Turniketdan yangi o'tishlarni tekshirish va botga yuborish tezligi (5–300 soniya)",
     )
+    daily_report_enabled = models.BooleanField("Kunlik avtomatik hisobot", default=False)
+    daily_report_time = models.TimeField("Kunlik hisobot vaqti", default=dt_time(18, 30))
+    monthly_report_enabled = models.BooleanField("Oylik avtomatik hisobot", default=False)
+    monthly_report_day = models.PositiveIntegerField("Oylik hisobot kuni (1-28)", default=1)
+    last_daily_report_date = models.DateField("Oxirgi kunlik hisobot sanasi", null=True, blank=True)
+    last_monthly_report_month = models.CharField("Oxirgi oylik hisobot (YYYY-MM)", max_length=7, blank=True)
     last_sent_at = models.DateTimeField("Oxirgi yuborilgan vaqt", null=True, blank=True)
     last_error = models.TextField("Oxirgi xatolik", blank=True)
     total_sent = models.PositiveIntegerField("Jami yuborilgan xabarlar", default=0)
@@ -331,5 +367,109 @@ class TelegramBotSettings(models.Model):
                 if val not in result:
                     result.append(val)
         return result
+
+
+class OrganizationSettings(models.Model):
+    """Mijoz tashkilot nomi va logotipi sozlamalari (singleton)."""
+
+    company_name = models.CharField("Tashkilot nomi", max_length=200, blank=True, default="")
+    logo = models.FileField("Tashkilot logotipi", upload_to="org_logos/", blank=True, null=True)
+    address = models.CharField("Manzil", max_length=255, blank=True, default="")
+    phone = models.CharField("Tashkilot telefoni", max_length=50, blank=True, default="")
+    updated_at = models.DateTimeField("Yangilangan", auto_now=True)
+
+    class Meta:
+        verbose_name = "Tashkilot sozlamalari"
+        verbose_name_plural = "Tashkilot sozlamalari"
+
+    def __str__(self) -> str:
+        return self.company_name or "Tashkilot sozlamalari"
+
+    @classmethod
+    def get_solo(cls) -> "OrganizationSettings":
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+
+class Holiday(models.Model):
+    """Bayram va umumiy dam olish kunlari."""
+
+    date = models.DateField("Sana", unique=True, db_index=True)
+    name = models.CharField("Bayram / dam olish nomi", max_length=150)
+    is_recurring = models.BooleanField("Har yili takrorlanadi", default=False)
+
+    class Meta:
+        verbose_name = "Bayram / Dam olish kuni"
+        verbose_name_plural = "Bayramlar va dam olish kunlari"
+        ordering = ["date"]
+
+    def __str__(self) -> str:
+        return f"{self.date:%d.%m.%Y} — {self.name}"
+
+
+class EmployeeLeave(models.Model):
+    """Xodimning ta'til, kasallik varaqasi, xizmat safari yoki sababli ruxsati."""
+
+    LEAVE_TYPE_CHOICES = [
+        ("TATIL", "Mehnat ta'tili"),
+        ("KASALLIK", "Kasallik varaqasi"),
+        ("XIZMAT", "Xizmat safari"),
+        ("SABABLI", "Sababli ruxsat"),
+    ]
+
+    employee = models.ForeignKey(
+        Employee,
+        on_delete=models.CASCADE,
+        related_name="leaves",
+        verbose_name="Xodim",
+    )
+    leave_type = models.CharField(
+        "Sabab turi", max_length=20, choices=LEAVE_TYPE_CHOICES, default="TATIL"
+    )
+    start_date = models.DateField("Boshlanish sanasi", db_index=True)
+    end_date = models.DateField("Tugash sanasi", db_index=True)
+    note = models.CharField("Izoh", max_length=255, blank=True)
+    created_at = models.DateTimeField("Yaratilgan", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Xodim ta'tili / sababli kuni"
+        verbose_name_plural = "Xodimlar ta'tillari va sababli kunlari"
+        ordering = ["-start_date"]
+
+    def __str__(self) -> str:
+        return f"{self.employee.full_name}: {self.get_leave_type_display()} ({self.start_date:%d.%m}–{self.end_date:%d.%m.%Y})"
+
+
+class BackupSettings(models.Model):
+    """Ma'lumotlar bazasi avtomatik zaxira nusxa (Backup) sozlamalari (singleton)."""
+
+    is_enabled = models.BooleanField("Avtomatik kunlik zaxirani yoqish", default=False)
+    backup_dir = models.CharField(
+        "Zaxira saqlash papkasi",
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Masalan: D:\\SmartControl_Backups (bo'sh qoldirilsa dastur ichidagi backups/ papkasi ishlatiladi)",
+    )
+    backup_time = models.TimeField("Kunlik zaxira vaqti", default=dt_time(23, 0))
+    keep_count = models.PositiveIntegerField("Saqlanadigan nusxalar soni", default=14)
+    send_to_telegram = models.BooleanField("Zaxirani Telegramga ham yuborish", default=False)
+    last_backup_at = models.DateTimeField("Oxirgi zaxira vaqti", null=True, blank=True)
+    last_backup_file = models.CharField("Oxirgi zaxira fayli", max_length=500, blank=True, default="")
+    last_backup_date = models.DateField("Oxirgi zaxira sanasi", null=True, blank=True)
+    last_error = models.TextField("Oxirgi xatolik", blank=True, default="")
+    updated_at = models.DateTimeField("Yangilangan", auto_now=True)
+
+    class Meta:
+        verbose_name = "Zaxira nusxa (Backup) sozlamalari"
+        verbose_name_plural = "Zaxira nusxa (Backup) sozlamalari"
+
+    def __str__(self) -> str:
+        return f"Backup ({'Yoqilgan' if self.is_enabled else 'Ochirilgan'})"
+
+    @classmethod
+    def get_solo(cls) -> "BackupSettings":
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
 
 

@@ -39,6 +39,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "core.middleware.ForcePasswordChangeMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -88,6 +89,8 @@ USE_TZ = True
 # ─── Statik fayllar ──────────────────────────────────────────
 STATIC_URL = "/static/"
 STATIC_ROOT = BUNDLE_DIR / "staticfiles"
+MEDIA_URL = "/media/"
+MEDIA_ROOT = APP_DATA_DIR / "media"
 STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",

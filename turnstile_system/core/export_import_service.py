@@ -70,19 +70,19 @@ def _ensure_pdf_unicode_font() -> Tuple[str, str]:
 # ║                   HISOBOT EKSPORT (EXCEL)                 ║
 # ╚═══════════════════════════════════════════════════════════╝
 
-def export_report_to_excel(
+def build_report_excel_bytes(
     report_data: List[Dict],
     start_date: date,
     end_date: date,
     total_work_days: int,
     department_name: str = "Barcha bo'limlar",
-) -> HttpResponse:
-    """Davomat hisobotini chiroyli formatlangan Excel (.xlsx) fayl sifatida qaytaradi."""
+    company_name: str = "",
+) -> bytes:
+    """Davomat hisobotini formatlangan Excel (.xlsx) baytlari ko'rinishida tayyorlaydi."""
     wb = Workbook()
     ws = wb.active
     ws.title = "Davomat hisoboti"
 
-    # Stillar
     title_font = Font(name="Calibri", size=14, bold=True, color="1E293B")
     subtitle_font = Font(name="Calibri", size=10, italic=True, color="475569")
     header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
@@ -95,16 +95,16 @@ def export_report_to_excel(
     thin_side = Side(border_style="thin", color="CBD5E1")
     border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
 
-    # Sarlavha
-    ws.merge_cells("A1:J1")
-    ws["A1"] = "Xodimlarning davomat hisoboti"
+    title_prefix = f"{company_name} — " if company_name else ""
+    ws.merge_cells("A1:K1")
+    ws["A1"] = f"{title_prefix}Xodimlarning davomat hisoboti"
     ws["A1"].font = title_font
     ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[1].height = 26
 
-    ws.merge_cells("A2:J2")
+    ws.merge_cells("A2:K2")
     ws["A2"] = (
-        f"Davr: {start_date.strftime('%d.%m.%Y')} — {end_date.strftime('%d.%m.%Y')} | "
+        f"Smart Control | Davr: {start_date.strftime('%d.%m.%Y')} — {end_date.strftime('%d.%m.%Y')} | "
         f"Ish kunlari: {total_work_days} | Bo'lim: {department_name} | "
         f"Xodimlar: {len(report_data)}"
     )
@@ -121,11 +121,12 @@ def export_report_to_excel(
         "O'rtacha ketish",
         "Kelgan kunlar",
         "Kelmagan kunlar",
+        "Sababli / Ta'til",
         "Kechikishlar",
         "Jami soat",
     ]
-    ws.append([])  # 3-qator bo'sh
-    ws.append(headers)  # 4-qator sarlavha
+    ws.append([])
+    ws.append(headers)
     ws.row_dimensions[4].height = 24
     for col_idx in range(1, len(headers) + 1):
         cell = ws.cell(row=4, column=col_idx)
@@ -136,13 +137,16 @@ def export_report_to_excel(
 
     total_work_sum = 0
     total_absent_sum = 0
+    total_leave_sum = 0
     total_late_sum = 0
     total_seconds_sum = 0
 
     for idx, row in enumerate(report_data, start=1):
         emp = row["employee"]
+        leave_days = row.get("leave_days", 0)
         total_work_sum += row["work_days"]
         total_absent_sum += row["absent_days"]
+        total_leave_sum += leave_days
         total_late_sum += row["late_days"]
         total_seconds_sum += row.get("total_worked_seconds", 0)
 
@@ -155,6 +159,7 @@ def export_report_to_excel(
             row["avg_exit"],
             row["work_days"],
             row["absent_days"],
+            leave_days,
             row["late_days"],
             row["total_hours"],
         ]
@@ -167,7 +172,7 @@ def export_report_to_excel(
 
         for c_idx in range(1, len(headers) + 1):
             cell = ws.cell(row=r_idx, column=c_idx)
-            cell.font = bold_font if c_idx in (2, 10) else regular_font
+            cell.font = bold_font if c_idx in (2, 11) else regular_font
             cell.border = border
             if row_fill:
                 cell.fill = row_fill
@@ -176,7 +181,6 @@ def export_report_to_excel(
                 vertical="center",
             )
 
-    # Jami qatori
     tot_h = total_seconds_sum // 3600
     tot_m = (total_seconds_sum % 3600) // 60
     summary_values = [
@@ -188,6 +192,7 @@ def export_report_to_excel(
         "",
         total_work_sum,
         total_absent_sum,
+        total_leave_sum,
         total_late_sum,
         f"{tot_h}:{tot_m:02d}",
     ]
@@ -204,8 +209,7 @@ def export_report_to_excel(
             vertical="center",
         )
 
-    # Ustun kengliklari
-    widths = [6, 36, 14, 22, 15, 15, 14, 15, 13, 13]
+    widths = [6, 36, 14, 22, 15, 15, 14, 15, 15, 13, 13]
     for idx, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(idx)].width = w
 
@@ -214,10 +218,29 @@ def export_report_to_excel(
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)
+    return buf.getvalue()
 
+
+def export_report_to_excel(
+    report_data: List[Dict],
+    start_date: date,
+    end_date: date,
+    total_work_days: int,
+    department_name: str = "Barcha bo'limlar",
+    company_name: str = "",
+) -> HttpResponse:
+    """Davomat hisobotini chiroyli formatlangan Excel (.xlsx) fayl sifatida qaytaradi."""
+    content = build_report_excel_bytes(
+        report_data,
+        start_date,
+        end_date,
+        total_work_days,
+        department_name=department_name,
+        company_name=company_name,
+    )
     filename = f"davomat_hisobot_{start_date.strftime('%Y%m%d')}_{end_date.strftime('%Y%m%d')}.xlsx"
     response = HttpResponse(
-        buf.getvalue(),
+        content,
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
@@ -234,6 +257,7 @@ def export_report_to_pdf(
     end_date: date,
     total_work_days: int,
     department_name: str = "Barcha bo'limlar",
+    company_name: str = "",
 ) -> HttpResponse:
     """Davomat hisobotini Unicode shriftli chiroyli PDF (A4 albom) sifatida qaytaradi."""
     font_reg, font_bold = _ensure_pdf_unicode_font()
@@ -285,8 +309,9 @@ def export_report_to_pdf(
         textColor=colors.white,
     )
 
+    title_prefix = f"{company_name} — " if company_name else ""
     elements = [
-        Paragraph("Xodimlarning davomat hisoboti", title_style),
+        Paragraph(f"{title_prefix}Xodimlarning davomat hisoboti", title_style),
         Paragraph(
             f"Davr: {start_date.strftime('%d.%m.%Y')} — {end_date.strftime('%d.%m.%Y')} | "
             f"Ish kunlari: {total_work_days} | Bo'lim: {department_name} | "
@@ -304,6 +329,7 @@ def export_report_to_pdf(
         Paragraph("O'rt. ketish", header_cell_style),
         Paragraph("Kelgan", header_cell_style),
         Paragraph("Kelmagan", header_cell_style),
+        Paragraph("Sababli", header_cell_style),
         Paragraph("Kechikish", header_cell_style),
         Paragraph("Jami soat", header_cell_style),
     ]
@@ -311,14 +337,17 @@ def export_report_to_pdf(
     table_data = [headers]
     total_work_sum = 0
     total_absent_sum = 0
+    total_leave_sum = 0
     total_late_sum = 0
     total_seconds_sum = 0
     danger_rows = []
 
     for idx, row in enumerate(report_data, start=1):
         emp = row["employee"]
+        leave_days = row.get("leave_days", 0)
         total_work_sum += row["work_days"]
         total_absent_sum += row["absent_days"]
+        total_leave_sum += leave_days
         total_late_sum += row["late_days"]
         total_seconds_sum += row.get("total_worked_seconds", 0)
         if row["absent_days"] > 5:
@@ -333,6 +362,7 @@ def export_report_to_pdf(
             row["avg_exit"],
             str(row["work_days"]),
             str(row["absent_days"]),
+            str(leave_days),
             str(row["late_days"]),
             row["total_hours"],
         ])
@@ -348,11 +378,12 @@ def export_report_to_pdf(
         "",
         str(total_work_sum),
         str(total_absent_sum),
+        str(total_leave_sum),
         str(total_late_sum),
         f"{tot_h}:{tot_m:02d}",
     ])
 
-    col_widths = [10 * mm, 74 * mm, 18 * mm, 45 * mm, 21 * mm, 21 * mm, 19 * mm, 21 * mm, 21 * mm, 23 * mm]
+    col_widths = [9 * mm, 66 * mm, 17 * mm, 42 * mm, 20 * mm, 20 * mm, 17 * mm, 19 * mm, 18 * mm, 19 * mm, 22 * mm]
     tbl = Table(table_data, colWidths=col_widths, repeatRows=1)
 
     style_cmds = [
@@ -379,7 +410,7 @@ def export_report_to_pdf(
     elements.append(Spacer(1, 6))
     elements.append(
         Paragraph(
-            f"Chop etilgan vaqt: {timezone.localtime(timezone.now()).strftime('%d.%m.%Y %H:%M:%S')} | Turniket Tizimi",
+            f"Chop etilgan vaqt: {timezone.localtime(timezone.now()).strftime('%d.%m.%Y %H:%M:%S')} | Smart Control (@Aziz_555 | +998 94 002 14 44)",
             sub_style,
         )
     )

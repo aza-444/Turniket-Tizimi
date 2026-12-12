@@ -2,6 +2,52 @@
 
 {% block title %}Turniket simulyatsiyasi va Karta skaneri{% endblock %}
 
+{% block extra_css %}
+<style>
+    .scan-card {
+        background: linear-gradient(135deg, #1e293b 0%, #334155 100%);
+        color: #ffffff;
+        border-radius: 1rem;
+        padding: 2.25rem;
+        text-align: center;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+    }
+    .scan-card .form-control {
+        border-radius: 0.75rem;
+        border: 2px solid rgba(255, 255, 255, 0.25);
+        background: rgba(255, 255, 255, 0.96);
+        color: #0f172a;
+    }
+    .scan-card .form-control:focus {
+        border-color: #3b82f6;
+        box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.35);
+    }
+    .scan-result {
+        margin-top: 1.5rem;
+        padding: 1.25rem 1.5rem;
+        border-radius: 0.75rem;
+        background: rgba(255, 255, 255, 0.12);
+        color: #ffffff;
+    }
+    .scan-result.success {
+        background: rgba(16, 185, 129, 0.22);
+        border: 1px solid rgba(16, 185, 129, 0.45);
+    }
+    .scan-result.exit {
+        background: rgba(245, 158, 11, 0.22);
+        border: 1px solid rgba(245, 158, 11, 0.45);
+    }
+    .scan-result.error {
+        background: rgba(239, 68, 68, 0.22);
+        border: 1px solid rgba(239, 68, 68, 0.45);
+    }
+    .scan-result.warning {
+        background: rgba(245, 158, 11, 0.22);
+        border: 1px solid rgba(245, 158, 11, 0.45);
+    }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="row justify-content-center mb-4">
     <div class="col-lg-9">
@@ -87,12 +133,10 @@
                 </div>
             </div>
 
-            <!-- Demo uchun tezkor karta sinash tugmalari -->
+            <!-- Qisqa ko'rsatma -->
             <div class="mt-4 pt-3 border-top border-white border-opacity-10 text-white-50 small">
-                <span class="me-2"><i class="fa-solid fa-lightbulb text-warning me-1"></i> Demo uchun mavjud kartalar:</span>
-                <span class="badge bg-light bg-opacity-25 text-white font-monospace p-2 me-1 cursor-pointer" onclick="fillCard('A1B2C3D4')" role="button">A1B2C3D4 (Alisher K.)</span>
-                <span class="badge bg-light bg-opacity-25 text-white font-monospace p-2 me-1 cursor-pointer" onclick="fillCard('E5F6G7H8')" role="button">E5F6G7H8 (Nilufar R.)</span>
-                <span class="badge bg-light bg-opacity-25 text-white font-monospace p-2 me-1 cursor-pointer" onclick="fillCard('NEW99999')" role="button">NEW99999 (Yangi karta)</span>
+                <i class="fa-solid fa-lightbulb text-warning me-1"></i>
+                Karta UID yoki Tabel raqamini kiriting (masalan: <code class="text-white">16</code> yoki <code class="text-white">CARD_16</code>)
             </div>
         </div>
     </div>
@@ -171,27 +215,36 @@ function closeQuickRegister() {
 function handleScan(e) {
     e.preventDefault();
     const cardInput = document.getElementById('cardInput');
+    const scanBtn = document.getElementById('scanBtn');
     const cardUid = cardInput.value.trim();
-    if (!cardUid) return;
+    if (!cardUid) return false;
 
     const feedback = document.getElementById('scanFeedback');
     const content = document.getElementById('feedbackContent');
     const quickReg = document.getElementById('quickRegisterCard');
 
     feedback.className = 'scan-result';
-    content.innerHTML = '<div class="spinner-border text-primary spinner-border-sm me-2"></div> Tekshirilmoqda...';
+    content.innerHTML = '<div class="spinner-border text-light spinner-border-sm me-2"></div> Tekshirilmoqda...';
     feedback.classList.remove('d-none');
     quickReg.classList.add('d-none');
+    if (scanBtn) scanBtn.disabled = true;
+
+    const csrfToken = (typeof getCookie === 'function' ? getCookie('csrftoken') : '') || '';
 
     fetch("{% url 'scan_card' %}", {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
-            "X-CSRFToken": getCookie('csrftoken')
+            "X-CSRFToken": csrfToken
         },
         body: JSON.stringify({ card_uid: cardUid })
     })
-    .then(r => r.json())
+    .then(async r => {
+        if (!r.ok) {
+            throw new Error("Server javobi: HTTP " + r.status);
+        }
+        return r.json();
+    })
     .then(data => {
         if (data.success) {
             const isEntry = data.action === 'KIRISH';
@@ -234,8 +287,8 @@ function handleScan(e) {
             } else {
                 feedback.className = 'scan-result error';
                 content.innerHTML = `
-                    <div class="text-danger fw-bold">
-                        <i class="fa-solid fa-circle-exclamation me-1"></i> ${data.error}
+                    <div class="text-white fw-bold">
+                        <i class="fa-solid fa-circle-exclamation me-1 text-danger"></i> ${data.error}
                     </div>
                 `;
             }
@@ -243,8 +296,12 @@ function handleScan(e) {
     })
     .catch(err => {
         feedback.className = 'scan-result error';
-        content.innerHTML = 'Tarmoq xatosi yuz berdi: ' + err;
+        content.innerHTML = '<div class="text-white fw-bold"><i class="fa-solid fa-triangle-exclamation me-1 text-warning"></i> Xatolik: ' + err.message + '</div>';
+    })
+    .finally(() => {
+        if (scanBtn) scanBtn.disabled = false;
     });
+    return false;
 }
 
 function handleQuickRegister(e) {
@@ -259,24 +316,28 @@ function handleQuickRegister(e) {
         department_id: document.getElementById('regDepartment').value || null,
         position: document.getElementById('regPosition').value
     };
+    const csrfToken = (typeof getCookie === 'function' ? getCookie('csrftoken') : '') || '';
 
     fetch("{% url 'quick_register' %}", {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
-            "X-CSRFToken": getCookie('csrftoken')
+            "X-CSRFToken": csrfToken
         },
         body: JSON.stringify(payload)
     })
-    .then(r => r.json())
+    .then(async r => {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+    })
     .then(data => {
         btn.disabled = false;
         if (data.success) {
             closeQuickRegister();
             document.getElementById('scanFeedback').className = 'scan-result success';
             document.getElementById('feedbackContent').innerHTML = `
-                <div class="text-success fw-bold">
-                    <i class="fa-solid fa-circle-check me-1"></i> ${data.message}
+                <div class="text-white fw-bold">
+                    <i class="fa-solid fa-circle-check me-1 text-success"></i> ${data.message}
                 </div>
             `;
             setTimeout(() => {
@@ -288,8 +349,9 @@ function handleQuickRegister(e) {
     })
     .catch(err => {
         btn.disabled = false;
-        alert('Server xatosi: ' + err);
+        alert('Server xatosi: ' + err.message);
     });
+    return false;
 }
 
 function addTableRow(data) {

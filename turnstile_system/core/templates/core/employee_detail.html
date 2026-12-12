@@ -28,8 +28,22 @@
     <div class="col-lg-4">
         <div class="card border-0 shadow-sm rounded-3">
             <div class="card-body p-4 text-center">
-                <div class="avatar-placeholder rounded-circle bg-primary bg-opacity-10 text-primary mx-auto d-flex align-items-center justify-content-center mb-3" style="width: 80px; height: 80px; font-size: 2rem;">
-                    <i class="fa-solid fa-user"></i>
+                <div class="position-relative mx-auto mb-3" style="width: 96px; height: 96px;">
+                    <img
+                        src="{% url 'employee_photo' pk=employee.id %}"
+                        alt="{{ employee.full_name }}"
+                        class="rounded-circle border shadow-sm w-100 h-100"
+                        style="object-fit: cover;"
+                        onerror="this.classList.add('d-none'); this.nextElementSibling.classList.remove('d-none');"
+                    >
+                    <div class="avatar-placeholder rounded-circle bg-primary bg-opacity-10 text-primary w-100 h-100 d-none d-flex align-items-center justify-content-center" style="font-size: 2.2rem;">
+                        <i class="fa-solid fa-user"></i>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <a href="{% url 'employee_photo' pk=employee.id %}?refresh=1" target="_blank" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size: 0.72rem;" title="Turniketdan yuz rasmini qayta yuklash">
+                        <i class="fa-solid fa-camera-rotate me-1"></i>Rasmni yangilash
+                    </a>
                 </div>
                 <h4 class="fw-bold mb-1">{{ employee.full_name }}</h4>
                 <p class="text-muted mb-2">{{ employee.position|default:"—" }}</p>
@@ -100,7 +114,7 @@
                         <label class="fw-semibold text-dark">{{ t.date }}:</label>
                     </div>
                     <div class="col-auto">
-                        <input type="date" name="date" class="form-control" value="{{ selected_date|date:'Y-m-d' }}" onchange="this.form.submit()">
+                        <input type="date" name="date" data-sc-date="1" class="form-control" value="{{ selected_date|date:'Y-m-d' }}" onchange="this.form.submit()">
                     </div>
                     <div class="col-auto">
                         <button type="submit" class="btn btn-outline-primary"><i class="fa-solid fa-filter me-1"></i> {{ t.view }}</button>
@@ -236,4 +250,13 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+{% include 'core/includes/smart_datepicker.html' %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    window.initSmartDatePickers({{ available_dates_json|default:"{}"|safe }});
+});
+</script>
 {% endblock %}

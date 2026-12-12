@@ -11,6 +11,7 @@ urlpatterns = [
     path("employees/", views.employee_list, name="employee_list"),
     path("employees/create/", views.employee_create, name="employee_create"),
     path("employees/<int:pk>/", views.employee_detail, name="employee_detail"),
+    path("employees/<int:pk>/photo/", views.employee_photo_view, name="employee_photo"),
     path("employees/<int:pk>/edit/", views.employee_edit, name="employee_edit"),
     path("employees/<int:pk>/delete/", views.employee_delete, name="employee_delete"),
 
@@ -53,6 +54,21 @@ urlpatterns = [
     path("telegram-settings/", views.telegram_settings_view, name="telegram_settings"),
     path("telegram-settings/test/", views.telegram_test_view, name="telegram_test"),
     path("telegram-settings/discover-chats/", views.telegram_discover_chats_view, name="telegram_discover_chats"),
+    path("telegram-settings/send-daily-report/", views.telegram_send_daily_report_view, name="telegram_send_daily_report"),
+    path("telegram-settings/send-monthly-report/", views.telegram_send_monthly_report_view, name="telegram_send_monthly_report"),
+
+    # Tashkilot & Logo, Bayramlar & Ta'tillar, Zaxira nusxa (Backup)
+    path("organization/logo/", views.organization_logo_view, name="organization_logo"),
+    path("settings/organization/", views.organization_settings_view, name="organization_settings"),
+    path("holidays-leaves/", views.holidays_leaves_view, name="holidays_leaves"),
+    path("holidays/create/", views.holiday_create_view, name="holiday_create"),
+    path("holidays/<int:pk>/delete/", views.holiday_delete_view, name="holiday_delete"),
+    path("leaves/create/", views.leave_create_view, name="leave_create"),
+    path("leaves/<int:pk>/delete/", views.leave_delete_view, name="leave_delete"),
+    path("settings/backup/", views.backup_settings_view, name="backup_settings"),
+    path("settings/backup/run-now/", views.backup_run_now_view, name="backup_run_now"),
+    path("settings/backup/download/<str:filename>/", views.backup_download_view, name="backup_download"),
+    path("settings/backup/delete/<str:filename>/", views.backup_delete_view, name="backup_delete"),
 
     # Bo'limlar
     path("departments/", views.department_list, name="department_list"),
@@ -62,6 +78,7 @@ urlpatterns = [
     # Autentifikatsiya
     path("login/", views.user_login, name="login"),
     path("logout/", views.user_logout, name="logout"),
+    path("change-password/", views.change_password_view, name="change_password"),
 
     # Foydalanuvchilar va Rollar (Faqat Admin)
     path("users/", views.user_list, name="user_list"),

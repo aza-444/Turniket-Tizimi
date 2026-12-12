@@ -360,6 +360,243 @@ class TurnstileSystemTests(TestCase):
         self.assertEqual(att["lunch_duration_minutes"], 60)
         self.assertEqual(att["worked_hours_str"], "8 soat 1 daqiqa")
 
+    def test_smart_control_branding_and_default_password_flow(self):
+        """Login sahifasida Smart Control brendi, admin123 majburiy almashtirish va keyin yashirilishi."""
+        default_admin = User.objects.create_superuser("admin", "admin@example.com", "admin123")
+        prof, _ = UserProfile.objects.get_or_create(user=default_admin)
+        prof.role = UserProfile.ROLE_ADMIN
+        prof.save()
+
+        # 1. Parol hali admin123 bo'lsa login sahifasida dastlabki kirish ko'rinadi, IVMS-4200 yo'q
+        login_res = self.client.get(reverse("login"))
+        self.assertEqual(login_res.status_code, 200)
+        self.assertContains(login_res, "Smart Control")
+        self.assertContains(login_res, "@Aziz_555")
+        self.assertContains(login_res, "+998 94 002 14 44")
+        self.assertContains(login_res, "admin123")
+        self.assertNotContains(login_res, "IVMS-4200")
+        self.assertNotContains(login_res, "hr_manager")
+        self.assertNotContains(login_res, "security_guard")
+
+        # 2. admin123 bilan kirganda parolni almashtirish sahifasiga majburiy yo'naltiriladi
+        post_login = self.client.post(reverse("login"), {"username": "admin", "password": "admin123"})
+        self.assertEqual(post_login.status_code, 302)
+        self.assertIn("/change-password/", post_login.url)
+
+        # 3. Parolni o'zgartirmasdan /reports/ ga kirishga ruxsat yo'q
+        rep_blocked = self.client.get(reverse("reports"))
+        self.assertEqual(rep_blocked.status_code, 302)
+        self.assertIn("/change-password/", rep_blocked.url)
+
+        # 4. Yana admin123 qo'yishga urinish rad etiladi
+        bad_pwd = self.client.post(reverse("change_password"), {
+            "current_password": "admin123",
+            "new_password": "admin123",
+            "confirm_password": "admin123",
+        })
+        self.assertEqual(bad_pwd.status_code, 200)
+        default_admin.refresh_from_db()
+        self.assertTrue(default_admin.profile.must_change_password)
+
+        # 5. Yangi xavfsiz parol qo'ygach dashboardga o'tadi va login sahifasida admin123 ko'rinmaydi
+        good_pwd = self.client.post(reverse("change_password"), {
+            "current_password": "admin123",
+            "new_password": "MySecretPassword!2026",
+            "confirm_password": "MySecretPassword!2026",
+        })
+        self.assertEqual(good_pwd.status_code, 302)
+        self.assertEqual(good_pwd.url, reverse("dashboard"))
+
+        default_admin.refresh_from_db()
+        self.assertFalse(default_admin.profile.must_change_password)
+        self.assertEqual(self.client.get(reverse("reports")).status_code, 200)
+
+        self.client.logout()
+        login_after = self.client.get(reverse("login"))
+        self.assertEqual(login_after.status_code, 200)
+        self.assertNotContains(login_after, "admin123")
+
+    def test_calendar_available_dates_json_in_context(self):
+        """Hisobot, jurnal va xodim sahifalarida ma'lumot bor sanalar JSON ko'rinishida uzatilishi."""
+        tz = timezone.get_current_timezone()
+        dt1 = timezone.make_aware(datetime(2026, 12, 5, 9, 0, 0), tz)
+        dt2 = timezone.make_aware(datetime(2026, 12, 5, 18, 0, 0), tz)
+        AccessLog.objects.create(employee=self.employee, action="KIRISH", timestamp=dt1)
+        AccessLog.objects.create(employee=self.employee, action="CHIQISH", timestamp=dt2)
+
+        self.client.force_login(self.admin_user)
+        for url in (
+            reverse("reports"),
+            reverse("access_log_list"),
+            reverse("employee_detail", kwargs={"pk": self.employee.id}),
+            reverse("attendance_edit", kwargs={"pk": self.employee.id}),
+        ):
+            res = self.client.get(url)
+            self.assertEqual(res.status_code, 200)
+            dates_map = json.loads(res.context["available_dates_json"])
+            self.assertEqual(dates_map.get("2026-12-05"), 2)
+
+    def test_turniket_monitor_not_frozen_and_accepts_tab_number(self):
+        """Turniket Monitor sahifasida .scan-card CSS, getCookie borligi va tabel № ('200') skaneri ishlashi."""
+        emp200 = Employee.objects.create(
+            tab_number="200",
+            full_name="Monitor Test Xodim",
+            department=self.department,
+            card_uid="CARD_200",
+            is_active=True,
+        )
+        self.client.force_login(self.admin_user)
+        page_res = self.client.get(reverse("turnstile_page"))
+        self.assertEqual(page_res.status_code, 200)
+        self.assertContains(page_res, ".scan-card")
+        self.assertContains(page_res, "function getCookie")
+
+        scan_res = self.client.post(
+            reverse("scan_card"),
+            data=json.dumps({"card_uid": "200"}),
+            content_type="application/json",
+        )
+        self.assertEqual(scan_res.status_code, 200)
+        data = scan_res.json()
+        self.assertTrue(data["success"])
+        self.assertEqual(data["employee"]["id"], emp200.id)
+        self.assertEqual(data["action"], "KIRISH")
+
+    def test_holidays_leaves_and_6_day_schedule_in_reports(self):
+        """6/1 ish jadvali, bayram kunlari va xodim ta'tillari hisobotda to'g'ri ayrilishi."""
+        from core.models import WorkSchedule, Holiday, EmployeeLeave
+        from core.attendance_calculator import calculate_employee_attendance_report
+
+        sch_6_1 = WorkSchedule.objects.create(
+            name="6/1 Jadval",
+            work_days="0,1,2,3,4,5",
+        )
+        self.employee.schedule = sch_6_1
+        self.employee.save()
+
+        # 2026-12-07 (Du) -> kelgan; 2026-12-08 (Se) -> bayram; 2026-12-09 (Cho) -> ta'til;
+        # 2026-12-10..12 (Pa, Ju, Sha) -> 3 kun kelmagan.
+        tz = timezone.get_current_timezone()
+        AccessLog.objects.create(
+            employee=self.employee,
+            action="KIRISH",
+            timestamp=timezone.make_aware(datetime(2026, 12, 7, 8, 55), tz),
+        )
+        AccessLog.objects.create(
+            employee=self.employee,
+            action="CHIQISH",
+            timestamp=timezone.make_aware(datetime(2026, 12, 7, 18, 5), tz),
+        )
+        Holiday.objects.create(date=date(2026, 12, 8), name="Konstitutsiya kuni")
+        EmployeeLeave.objects.create(
+            employee=self.employee,
+            leave_type="TATIL",
+            start_date=date(2026, 12, 9),
+            end_date=date(2026, 12, 9),
+        )
+
+        rep = calculate_employee_attendance_report(self.employee, date(2026, 12, 7), date(2026, 12, 12))
+        self.assertEqual(rep["planned_work_days"], 5)  # 6 kun (Du-Sha) minus 1 bayram = 5
+        self.assertEqual(rep["work_days"], 1)
+        self.assertEqual(rep["leave_days"], 1)
+        self.assertEqual(rep["absent_days"], 3)
+
+    def test_organization_dual_logo_and_settings_page(self):
+        """Asosiy Smart Control logo yonida mijoz tashkiloti nomi va logotipi chiqishi."""
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from core.models import OrganizationSettings
+
+        self.client.force_login(self.admin_user)
+        png_1x1 = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01\x00"
+            b"\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        logo_file = SimpleUploadedFile("client_logo.png", png_1x1, content_type="image/png")
+        res = self.client.post(reverse("organization_settings"), {
+            "company_name": "Yangi Zavod MChJ",
+            "phone": "+998 71 200 00 00",
+            "address": "Toshkent",
+            "logo": logo_file,
+        })
+        self.assertEqual(res.status_code, 302)
+        org = OrganizationSettings.get_solo()
+        self.assertEqual(org.company_name, "Yangi Zavod MChJ")
+
+        logo_resp = self.client.get(reverse("organization_logo"))
+        self.assertEqual(logo_resp.status_code, 200)
+        logo_resp.close()
+
+        dash = self.client.get(reverse("dashboard"))
+        self.assertContains(dash, "Smart Control")
+        self.assertContains(dash, "Yangi Zavod MChJ")
+        self.assertContains(dash, reverse("organization_logo"))
+
+        # Faylni testdan keyin tozalash
+        if org.logo:
+            org.logo.delete(save=False)
+
+    def test_database_backup_to_custom_folder_and_download(self):
+        """Tanlangan papkaga zaxira nusxa olish, ro'yxatdan ko'rish va yuklab olish."""
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from core.models import BackupSettings
+        from core.backup_service import create_database_backup, list_backup_files
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            src_file = Path(tmpdir) / "test_src.sqlite3"
+            c = sqlite3.connect(str(src_file))
+            c.execute("CREATE TABLE demo (id INTEGER PRIMARY KEY, val TEXT)")
+            c.execute("INSERT INTO demo (val) VALUES ('smart_control')")
+            c.commit()
+            c.close()
+
+            backup_folder = Path(tmpdir) / "my_backups"
+            cfg = BackupSettings.get_solo()
+            cfg.backup_dir = str(backup_folder)
+            cfg.keep_count = 3
+            cfg.save()
+
+            ok, msg, bpath = create_database_backup(cfg, send_telegram=False, source_db_path=src_file)
+            self.assertTrue(ok, msg)
+            self.assertIsNotNone(bpath)
+            self.assertTrue(bpath.exists())
+
+            files = list_backup_files(cfg)
+            self.assertEqual(len(files), 1)
+
+            self.client.force_login(self.admin_user)
+            dl = self.client.get(reverse("backup_download", kwargs={"filename": bpath.name}))
+            self.assertEqual(dl.status_code, 200)
+            dl.close()
+
+    @patch("core.telegram_service._telegram_api_request", return_value=(True, {"ok": True}, ""))
+    @patch("core.views.fetch_employee_face_photo", return_value=b"\xff\xd8\xff\xe0TESTJPEG\xff\xd9")
+    def test_daily_telegram_report_and_employee_photo_endpoint(self, mock_face, mock_tg):
+        """Kunlik Telegram xulosa hisoboti va xodim rasmi endpointi ishlashi."""
+        from core.models import TelegramBotSettings
+        from core.telegram_service import send_daily_summary_report
+
+        tg_cfg = TelegramBotSettings.get_solo()
+        tg_cfg.is_enabled = True
+        tg_cfg.bot_token = "123456:TESTTOKEN"
+        tg_cfg.chat_ids = "-100999888777"
+        tg_cfg.daily_report_enabled = True
+        tg_cfg.save()
+
+        ok, msg = send_daily_summary_report(force=True)
+        self.assertTrue(ok, msg)
+        mock_tg.assert_called()
+
+        self.client.force_login(self.admin_user)
+        photo_res = self.client.get(reverse("employee_photo", kwargs={"pk": self.employee.id}))
+        self.assertEqual(photo_res.status_code, 200)
+        self.assertEqual(photo_res["Content-Type"], "image/jpeg")
+        self.employee.refresh_from_db()
+        if self.employee.photo:
+            self.employee.photo.delete(save=False)
+
 
 class HikvisionMultiModelTests(TestCase):
     """Turli Hikvision modellar, auth protokollari va UNIVERSAL rejim uchun testlar."""
@@ -470,19 +707,20 @@ class HikvisionMultiModelTests(TestCase):
         sess = MagicMock()
         mock_session_cls.return_value = sess
 
+        today_iso = timezone.localtime(timezone.now()).strftime("%Y-%m-%d")
         batch_items = [
-            {"employeeNoString": "201", "name": "Ali", "time": "2026-12-04T09:00:00+05:00", "attendanceStatus": "checkIn"},
-            {"employeeNoString": "201", "name": "Ali", "time": "2026-12-04T18:00:00+05:00", "attendanceStatus": "checkOut"},
-            {"employeeNo": 202, "name": "Vali", "time": "2026-12-04T09:05:00+05:00"},
-            {"employeeNo": 202, "name": "Vali", "time": "2026-12-04T18:05:00+05:00"},
-            {"cardNo": "99887766", "name": "Sardor", "time": "2026-12-04T09:10:00+05:00"},
+            {"employeeNoString": "201", "name": "Ali", "time": f"{today_iso}T09:00:00+05:00", "attendanceStatus": "checkIn"},
+            {"employeeNoString": "201", "name": "Ali", "time": f"{today_iso}T18:00:00+05:00", "attendanceStatus": "checkOut"},
+            {"employeeNo": 202, "name": "Vali", "time": f"{today_iso}T09:05:00+05:00"},
+            {"employeeNo": 202, "name": "Vali", "time": f"{today_iso}T18:05:00+05:00"},
+            {"cardNo": "99887766", "name": "Sardor", "time": f"{today_iso}T09:10:00+05:00"},
         ]
         # 30 taga to'ldiramiz, responseStatusStrg="OK" pagination to'xtatishini tekshirish uchun
         for i in range(25):
             batch_items.append({
                 "employeeNoString": str(300 + i),
                 "name": f"User {i}",
-                "time": f"2026-12-04T09:15:{i:02d}+05:00",
+                "time": f"{today_iso}T09:15:{i:02d}+05:00",
                 "attendanceStatus": "checkIn",
             })
 
@@ -581,6 +819,7 @@ class HikvisionMultiModelTests(TestCase):
 
         clear_device_auth_cooldown("192.168.1.88", 80)
         clear_device_auth_cooldown()
+
 
 
 
