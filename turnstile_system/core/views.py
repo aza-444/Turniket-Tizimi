@@ -1067,6 +1067,10 @@ def _build_report_context(request):
             discipline_only=(report_type == "late_absent"),
         )
     elif report_type == "daily_matrix":
+        try:
+            matrix_page = max(1, int(request.GET.get("matrix_page", 1)))
+        except (TypeError, ValueError):
+            matrix_page = 1
         matrix_data = build_daily_matrix_report(
             employees,
             start_date,
@@ -1075,6 +1079,7 @@ def _build_report_context(request):
             holiday_dates=holidays,
             leaves_map=leaves_map,
             status_filter=status_filter,
+            page=matrix_page,
         )
 
     # Umumiy yig'indi ko'rsatkichlar

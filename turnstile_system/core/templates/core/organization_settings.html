@@ -36,7 +36,7 @@
                                 <i class="fa-solid fa-building text-primary me-1"></i>{{ t.org_name_label }}
                             </label>
                             {{ form.company_name }}
-                            <div class="form-text">Kiritilsa, chap menyuda, login sahifasida hamda Excel/PDF hisobotlar sarlavhasida chiqadi.</div>
+                            <div class="form-text">Kiritilsa, faqat eksport qilingan Excel (.xlsx) va PDF (.pdf) hisobotlar sarlavhasida chiqadi.</div>
                         </div>
 
                         <div class="mb-3">
@@ -44,7 +44,7 @@
                                 <i class="fa-regular fa-image text-success me-1"></i>{{ t.org_logo_label }}
                             </label>
                             {{ form.logo }}
-                            <div class="form-text">Tizimda birinchi asosiy <strong>Smart Control</strong> logotipi turadi, undan keyin siz yuklagan tashkilot logotipi ko'rinadi.</div>
+                            <div class="form-text">Yuklangan rasm/logotip faqat <strong>Excel (.xlsx)</strong> va <strong>PDF (.pdf)</strong> hisobotlarni yuklab olganda sarlavhada chiqadi (web-saytda esa faqat Smart Control brendi turadi).</div>
                         </div>
 
                         <div class="row g-3 mb-4">
@@ -87,23 +87,23 @@
 
                         {% if org_obj.company_name or org_obj.logo %}
                         <hr class="border-secondary border-opacity-50 my-3">
-                        <div class="small text-white-50 mb-2">2. Mijoz tashkilot logotipi:</div>
-                        <div class="d-flex align-items-center gap-2">
+                        <div class="small text-white-50 mb-2">2. Excel / PDF eksport sarlavhasida chiqadigan tashkilot logosi:</div>
+                        <div class="d-flex align-items-center gap-2 bg-white text-dark rounded p-2">
                             {% if org_obj.logo %}
-                                <img src="{% url 'organization_logo' %}?v={{ org_obj.updated_at|date:'U' }}" alt="Logo" class="rounded bg-white p-1" style="height: 36px; width: 36px; object-fit: contain;">
+                                <img src="{% url 'organization_logo' %}?v={{ org_obj.updated_at|date:'U' }}" alt="Logo" class="rounded p-1 border" style="height: 36px; width: 36px; object-fit: contain;">
                             {% else %}
-                                <div class="rounded bg-white bg-opacity-10 d-flex align-items-center justify-content-center" style="height: 36px; width: 36px;">
-                                    <i class="fa-solid fa-building text-info"></i>
+                                <div class="rounded bg-light d-flex align-items-center justify-content-center border" style="height: 36px; width: 36px;">
+                                    <i class="fa-solid fa-building text-primary"></i>
                                 </div>
                             {% endif %}
-                            <div class="fw-semibold">{{ org_obj.company_name|default:"Tashkilot nomi" }}</div>
+                            <div class="fw-semibold small">{{ org_obj.company_name|default:"Tashkilot nomi" }} — Davomat hisoboti</div>
                         </div>
                         {% endif %}
                     </div>
 
                     <div class="alert alert-light border small mb-0">
                         <i class="fa-solid fa-circle-info text-primary me-1"></i>
-                        Asosiy <strong>Smart Control</strong> logotipi doim birinchi o'rinda saqlanadi; mijoz tashkiloti logotipi va nomi undan keyin qo'shimcha sifatida ko'rsatiladi.
+                        Tashkilot nomi va logosi <strong>faqat Excel va PDF hisobotlarda</strong> chiqadi; web-dasturning o'zida faqat <strong>Smart Control</strong> brendi ko'rsatiladi.
                     </div>
                 </div>
             </div>

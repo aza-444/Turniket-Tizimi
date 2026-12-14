@@ -502,17 +502,17 @@ class TurnstileSystemTests(TestCase):
         self.assertEqual(rep["absent_days"], 3)
 
     def test_organization_dual_logo_and_settings_page(self):
-        """Asosiy Smart Control logo yonida mijoz tashkiloti nomi va logotipi chiqishi."""
+        """Tashkilot logotipi va nomi faqat Excel/PDF eksportlarda chiqishi, web-UI da faqat Smart Control qolishi."""
+        import io
+        from PIL import Image as PILImage
+        from openpyxl import load_workbook
         from django.core.files.uploadedfile import SimpleUploadedFile
         from core.models import OrganizationSettings
 
         self.client.force_login(self.admin_user)
-        png_1x1 = (
-            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
-            b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01\x00"
-            b"\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
-        )
-        logo_file = SimpleUploadedFile("client_logo.png", png_1x1, content_type="image/png")
+        img_buf = io.BytesIO()
+        PILImage.new("RGBA", (24, 24), (37, 99, 235, 255)).save(img_buf, format="PNG")
+        logo_file = SimpleUploadedFile("client_logo.png", img_buf.getvalue(), content_type="image/png")
         res = self.client.post(reverse("organization_settings"), {
             "company_name": "Yangi Zavod MChJ",
             "phone": "+998 71 200 00 00",
@@ -527,10 +527,45 @@ class TurnstileSystemTests(TestCase):
         self.assertEqual(logo_resp.status_code, 200)
         logo_resp.close()
 
+        # Sozlamalar sahifasining o'zida namuna ko'rinadi
+        org_page = self.client.get(reverse("organization_settings"))
+        self.assertContains(org_page, reverse("organization_logo"))
+
+        # Web interfeysda (dashboard / login) tashkilot logosi va nomi chiqmaydi — faqat Smart Control
         dash = self.client.get(reverse("dashboard"))
         self.assertContains(dash, "Smart Control")
-        self.assertContains(dash, "Yangi Zavod MChJ")
-        self.assertContains(dash, reverse("organization_logo"))
+        self.assertNotContains(dash, "Yangi Zavod MChJ")
+        self.assertNotContains(dash, reverse("organization_logo"))
+
+        # Excel (.xlsx) eksportlarda tashkilot nomi va logotipi chiqadi
+        for xl_url in (
+            reverse("reports_export_excel") + "?start_date=2025-11-01&end_date=2025-11-05",
+            reverse("timesheet_t13_export_excel") + "?month=2025-11",
+            reverse("access_logs_export_excel"),
+        ):
+            xl_res = self.client.get(xl_url)
+            self.assertEqual(xl_res.status_code, 200)
+            wb = load_workbook(io.BytesIO(xl_res.content))
+            ws = wb.active
+            self.assertIn("Yangi Zavod MChJ", str(ws["A1"].value or ""))
+            self.assertEqual(len(getattr(ws, "_images", [])), 1)
+
+        # PDF (.pdf) eksportlarda tashkilot logotipi (/Subtype /Image) chiqadi
+        for pdf_url in (
+            reverse("reports_export_pdf") + "?start_date=2025-11-01&end_date=2025-11-05",
+            reverse("timesheet_t13_export_pdf") + "?month=2025-11",
+            reverse("access_logs_export_pdf"),
+        ):
+            pdf_res = self.client.get(pdf_url)
+            self.assertEqual(pdf_res.status_code, 200)
+            self.assertEqual(pdf_res["Content-Type"], "application/pdf")
+            self.assertIn(b"/Subtype /Image", pdf_res.content)
+
+        self.client.logout()
+        login_res = self.client.get(reverse("login"))
+        self.assertContains(login_res, "Smart Control")
+        self.assertNotContains(login_res, "Yangi Zavod MChJ")
+        self.assertNotContains(login_res, reverse("organization_logo"))
 
         # Faylni testdan keyin tozalash
         if org.logo:
@@ -1438,6 +1473,28 @@ class SmartControlV2FeaturesTests(TestCase):
         status_res = self.client.get(reverse("system_update_status"))
         self.assertEqual(status_res.status_code, 200)
         self.assertIn("progress", status_res.json())
+
+    def test_silent_updater_task_scheduler_and_fallback(self):
+        """Windows SYSTEM xizmati uchun mustaqil SmartControlUpdater vazifasi va Popen zaxira usuli."""
+        from pathlib import Path
+        from core.update_service import _launch_windows_installer, UPDATER_TASK_NAME
+
+        with patch("core.update_service.os.name", "nt"):
+            with patch("core.update_service.subprocess.run") as mock_srun:
+                mock_srun.return_value = MagicMock(returncode=0)
+                ok_t, msg_t = _launch_windows_installer(Path("C:/Temp/SmartControl_Updater.exe"), silent_mode=True, is_iexpress_setup=False)
+                self.assertTrue(ok_t, msg_t)
+                self.assertEqual(mock_srun.call_count, 2)
+                self.assertIn(UPDATER_TASK_NAME, mock_srun.call_args_list[0][0][0])
+                self.assertEqual(mock_srun.call_args_list[1][0][0], ["schtasks.exe", "/Run", "/TN", UPDATER_TASK_NAME])
+
+            with patch("core.update_service.subprocess.run", return_value=MagicMock(returncode=1)):
+                with patch("core.update_service.subprocess.Popen") as mock_popen:
+                    ok_f, _ = _launch_windows_installer(Path("C:/Temp/SmartControl_Updater.exe"), silent_mode=True, is_iexpress_setup=False)
+                    self.assertTrue(ok_f)
+                    spawned_cmd = mock_popen.call_args[0][0]
+                    self.assertNotIn("cmd.exe", spawned_cmd[0].lower())
+                    self.assertEqual(spawned_cmd[1:], ["--install", "--silent"])
 
     @patch("core.hikvision_service._session_isapi_call")
     def test_fdsearch_face_photo_and_refresh_endpoint(self, mock_sess_call):

@@ -126,6 +126,7 @@
     let pollTimer = null;
     let awaitingRestart = false;
     let sawDisconnect = false;
+    let restartStartedAt = 0;
 
     function getCsrfToken() {
         const inp = document.querySelector('input[name="csrfmiddlewaretoken"]');
@@ -150,6 +151,7 @@
         msgEl.textContent = st.message || '...';
 
         if (st.stage === 'restarting') {
+            if (!awaitingRestart) restartStartedAt = Date.now();
             awaitingRestart = true;
             barEl.style.width = '98%';
             pctEl.textContent = '98%';
@@ -189,6 +191,16 @@
     }
 
     async function pollStatus() {
+        if (awaitingRestart && restartStartedAt && (Date.now() - restartStartedAt > 90000)) {
+            awaitingRestart = false;
+            stopPolling();
+            renderStatus({
+                stage: 'error',
+                progress: 98,
+                message: "Qayta ishga tushish 90 soniyadan oshdi. Yuqoridagi 'TurniketTizimi_Setup.exe' tugmasi orqali qo'lda o'rnating yoki C:\\TurniketTizimi\\logs\\install.log faylini tekshiring."
+            });
+            return;
+        }
         try {
             const res = await fetch("{% url 'system_update_status' %}", { cache: 'no-store' });
             if (res.ok) {
@@ -196,6 +208,7 @@
                 if (awaitingRestart && (st.stage === 'idle' || sawDisconnect)) {
                     awaitingRestart = false;
                     sawDisconnect = false;
+                    restartStartedAt = 0;
                     stopPolling();
                     renderStatus({
                         stage: 'done',

@@ -32,6 +32,156 @@
     .print-header {
         display: none;
     }
+
+    /* Kunlik matritsa qulay ko'rinishi */
+    .matrix-card.matrix-fullscreen {
+        position: fixed;
+        inset: 12px;
+        z-index: 1060;
+        display: flex;
+        flex-direction: column;
+        margin: 0 !important;
+        box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25) !important;
+    }
+    .matrix-card.matrix-fullscreen .matrix-scroll-wrap {
+        max-height: none !important;
+        flex: 1 1 auto;
+    }
+    .matrix-scroll-wrap {
+        max-height: calc(100vh - 270px);
+        min-height: 360px;
+        overflow: auto;
+        position: relative;
+        border-top: 1px solid #e2e8f0;
+    }
+    .matrix-table {
+        font-size: 0.75rem;
+        border-collapse: separate;
+        border-spacing: 0;
+        font-variant-numeric: tabular-nums;
+    }
+    .matrix-table th,
+    .matrix-table td {
+        border-color: #e2e8f0 !important;
+        vertical-align: middle;
+    }
+    .matrix-table thead th {
+        position: sticky;
+        top: 0;
+        z-index: 4;
+        background-color: #1e293b !important;
+        color: #f8fafc !important;
+        border-color: #334155 !important;
+        padding: 0.42rem 0.25rem;
+    }
+    .matrix-table thead th.matrix-th-weekend {
+        background-color: #293548 !important;
+        color: #fcd34d !important;
+    }
+    .matrix-table .matrix-week-start {
+        border-left: 2px solid #94a3b8 !important;
+    }
+    .matrix-table thead th.matrix-week-start {
+        border-left: 2px solid #64748b !important;
+    }
+    .matrix-col-idx {
+        position: sticky;
+        left: 0;
+        width: 38px;
+        min-width: 38px;
+        max-width: 38px;
+        z-index: 3;
+        background-color: #ffffff !important;
+    }
+    .matrix-col-name {
+        position: sticky;
+        left: 38px;
+        min-width: 195px;
+        max-width: 230px;
+        z-index: 3;
+        background-color: #ffffff !important;
+        box-shadow: 3px 0 6px -2px rgba(15, 23, 42, 0.1);
+    }
+    .matrix-table thead th.matrix-col-idx,
+    .matrix-table thead th.matrix-col-name {
+        z-index: 6;
+        background-color: #1e293b !important;
+    }
+    .matrix-col-sum-1 {
+        position: sticky;
+        right: 108px;
+        width: 48px;
+        min-width: 48px;
+        z-index: 3;
+        background-color: #f8fafc !important;
+        box-shadow: -3px 0 6px -2px rgba(15, 23, 42, 0.08);
+    }
+    .matrix-col-sum-2 {
+        position: sticky;
+        right: 60px;
+        width: 48px;
+        min-width: 48px;
+        z-index: 3;
+        background-color: #f8fafc !important;
+    }
+    .matrix-col-sum-3 {
+        position: sticky;
+        right: 0;
+        width: 60px;
+        min-width: 60px;
+        z-index: 3;
+        background-color: #f8fafc !important;
+    }
+    .matrix-table thead th.matrix-col-sum-1,
+    .matrix-table thead th.matrix-col-sum-2,
+    .matrix-table thead th.matrix-col-sum-3 {
+        z-index: 6;
+        background-color: #1e293b !important;
+    }
+    .matrix-day-cell {
+        min-width: 52px;
+        width: 52px;
+        padding: 0.22rem 0.2rem !important;
+        line-height: 1.15;
+        transition: filter 0.12s ease;
+    }
+    .matrix-table tbody tr:hover td {
+        filter: brightness(0.95);
+    }
+    .matrix-table tbody tr:hover td.matrix-col-idx,
+    .matrix-table tbody tr:hover td.matrix-col-name,
+    .matrix-table tbody tr:hover td.matrix-col-sum-1,
+    .matrix-table tbody tr:hover td.matrix-col-sum-2,
+    .matrix-table tbody tr:hover td.matrix-col-sum-3 {
+        background-color: #eef2ff !important;
+        filter: none;
+    }
+    .matrix-card.matrix-compact .matrix-day-cell {
+        padding: 0.12rem 0.15rem !important;
+        font-size: 0.68rem;
+    }
+    .matrix-card.matrix-compact .matrix-col-name {
+        padding-top: 0.15rem !important;
+        padding-bottom: 0.15rem !important;
+    }
+    .matrix-card.matrix-compact .matrix-dept-sub {
+        display: none;
+    }
+    @media print {
+        .matrix-scroll-wrap {
+            max-height: none !important;
+            overflow: visible !important;
+        }
+        .matrix-table thead th,
+        .matrix-col-idx,
+        .matrix-col-name,
+        .matrix-col-sum-1,
+        .matrix-col-sum-2,
+        .matrix-col-sum-3 {
+            position: static !important;
+            box-shadow: none !important;
+        }
+    }
 </style>
 {% endblock %}
 
@@ -57,10 +207,10 @@
                 <i class="fa-solid fa-table-cells me-1"></i>{{ t.timesheet_t13 }}
             </a>
             {% endif %}
-            <a href="{% url 'reports_export_excel' %}?report_type={{ report_type }}&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}" class="btn btn-success shadow-sm">
+            <a href="{% url 'reports_export_excel' %}?report_type={{ report_type }}&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}{% if report_type == 'daily_matrix' and matrix_data %}&matrix_page={{ matrix_data.page }}{% endif %}" class="btn btn-success shadow-sm">
                 <i class="fa-solid fa-file-excel me-1"></i>{{ t.export_excel }}
             </a>
-            <a href="{% url 'reports_export_pdf' %}?report_type={{ report_type }}&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}" class="btn btn-danger shadow-sm">
+            <a href="{% url 'reports_export_pdf' %}?report_type={{ report_type }}&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}{% if report_type == 'daily_matrix' and matrix_data %}&matrix_page={{ matrix_data.page }}{% endif %}" class="btn btn-danger shadow-sm">
                 <i class="fa-solid fa-file-pdf me-1"></i>{{ t.export_pdf }}
             </a>
             <button type="button" onclick="window.print()" class="btn btn-outline-secondary shadow-sm">
@@ -290,48 +440,111 @@
     </div>
 
     {% elif report_type == 'daily_matrix' %}
-    <div class="card shadow-sm border-0">
-        {% if matrix_data.truncated %}
-        <div class="alert alert-warning rounded-0 mb-0 small py-2">
-            <i class="fa-solid fa-circle-info me-1"></i> Jadval qulay ko'rinishi uchun matritsada maksimal birinchi <strong>31 kun</strong> ko'rsatilmoqda. To'liq davr uchun <strong>Kunlik kirish-chiqish</strong> tabidan foydalaning.
+    <div class="card shadow-sm border-0 matrix-card" id="dailyMatrixCard">
+        <!-- Matritsa boshqaruv paneli va shartli belgilar -->
+        <div class="card-header bg-white py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2 no-print">
+            <div class="d-flex flex-wrap align-items-center gap-1 small">
+                <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">Kelgan</span>
+                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1">Kechikkan</span>
+                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1">Erta ketgan</span>
+                <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">Kelmagan</span>
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">Ta'til</span>
+                <span class="badge bg-light text-secondary border px-2 py-1">Dam olish</span>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <div class="input-group input-group-sm" style="width: 210px;">
+                    <span class="input-group-text bg-light border-end-0 text-muted"><i class="fa-solid fa-magnifying-glass"></i></span>
+                    <input type="text" id="matrixQuickSearch" class="form-control border-start-0" placeholder="Jadvaldan tezkor qidirish...">
+                </div>
+                <span class="badge bg-light text-dark border" id="matrixRowCounter">{{ matrix_data.rows|length }} ta xodim</span>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="matrixCompactBtn" title="Ixcham / Qulay ko'rinish">
+                    <i class="fa-solid fa-compress me-1"></i><span>Ixcham</span>
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-primary" id="matrixFullscreenBtn" title="To'liq ekran (Esc — chiqish)">
+                    <i class="fa-solid fa-expand me-1"></i><span>To'liq ekran</span>
+                </button>
+            </div>
+        </div>
+        {% if matrix_data.total_pages > 1 %}
+        <div class="alert alert-warning bg-warning-subtle border-0 border-bottom rounded-0 mb-0 py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2 small no-print">
+            <div>
+                <i class="fa-solid fa-calendar-week me-1 text-warning-emphasis"></i>
+                Ko'rsatilmoqda: <strong>{{ matrix_data.chunk_start|date:"d.m.Y" }} — {{ matrix_data.chunk_end|date:"d.m.Y" }}</strong>
+                <span class="text-muted ms-1">({{ matrix_data.page }} / {{ matrix_data.total_pages }}-qism, har biri 31 kungacha)</span>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-1">
+                {% if matrix_data.has_prev %}
+                <a class="btn btn-sm btn-outline-dark bg-white" href="?report_type=daily_matrix&matrix_page={{ matrix_data.prev_page }}&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}">
+                    <i class="fa-solid fa-chevron-left me-1"></i>Oldingi 31 kun
+                </a>
+                {% endif %}
+                <div class="btn-group btn-group-sm" role="group">
+                    {% for p in matrix_data.pages %}
+                    <a class="btn {% if p.active %}btn-primary fw-semibold{% else %}btn-outline-secondary bg-white{% endif %}"
+                       href="?report_type=daily_matrix&matrix_page={{ p.num }}&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}">
+                        {{ p.start|date:"d.m" }}–{{ p.end|date:"d.m" }}
+                    </a>
+                    {% endfor %}
+                </div>
+                {% if matrix_data.has_next %}
+                <a class="btn btn-sm btn-primary" href="?report_type=daily_matrix&matrix_page={{ matrix_data.next_page }}&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}">
+                    Keyingi 31 kun<i class="fa-solid fa-chevron-right ms-1"></i>
+                </a>
+                {% endif %}
+            </div>
         </div>
         {% endif %}
-        <div class="table-responsive">
-            <table class="table table-bordered table-sm table-hover align-middle mb-0" style="font-size: 0.76rem;">
-                <thead class="table-dark text-center">
+        <div class="matrix-scroll-wrap">
+            <table class="table table-bordered table-sm align-middle mb-0 matrix-table" id="dailyMatrixTable">
+                <thead class="text-center">
                     <tr>
-                        <th>#</th>
-                        <th class="text-start">{{ t.employees }}</th>
-                        <th>Tab</th>
+                        <th class="matrix-col-idx">#</th>
+                        <th class="text-start matrix-col-name">{{ t.employees }}</th>
+                        <th style="min-width: 58px;">Tab</th>
                         {% for d in matrix_data.days %}
-                        <th style="min-width: 58px;">{{ d|date:"d.m" }}</th>
+                        {% with wd=d|date:"w" %}
+                        <th class="matrix-day-cell {% if wd == '0' or wd == '6' %}matrix-th-weekend{% endif %} {% if wd == '1' and not forloop.first %}matrix-week-start{% endif %}">
+                            <div>{{ d|date:"d.m" }}</div>
+                            <div style="font-size: 0.62rem; font-weight: 500; opacity: 0.85;">
+                                {% if wd == '0' %}Ya{% elif wd == '1' %}Du{% elif wd == '2' %}Se{% elif wd == '3' %}Ch{% elif wd == '4' %}Pa{% elif wd == '5' %}Ju{% else %}Sh{% endif %}
+                            </div>
+                        </th>
+                        {% endwith %}
                         {% endfor %}
-                        <th>Keldi</th>
-                        <th>Kech.</th>
-                        <th>Soat</th>
+                        <th class="matrix-col-sum-1">Keldi</th>
+                        <th class="matrix-col-sum-2">Kech.</th>
+                        <th class="matrix-col-sum-3">Soat</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for row in matrix_data.rows %}
-                    <tr>
-                        <td class="text-center text-muted">{{ forloop.counter }}</td>
-                        <td class="fw-semibold text-nowrap">
-                            <a href="{% url 'employee_detail' row.employee.id %}?date={{ end_date|date:'Y-m-d' }}" class="text-decoration-none text-dark">{{ row.employee.full_name }}</a>
-                        </td>
-                        <td class="text-center font-monospace">{{ row.employee.tab_number }}</td>
-                        {% for c in row.cells %}
-                        <td class="text-center font-monospace {% if c.css == 'present' %}bg-success-subtle text-success{% elif c.css == 'late' %}bg-warning-subtle text-dark{% elif c.css == 'early' %}bg-info-subtle text-dark{% elif c.css == 'absent' %}bg-danger-subtle text-danger{% elif c.css == 'leave' %}bg-primary-subtle text-primary{% else %}bg-light text-muted{% endif %}">
-                            {% if c.first_entry_short or c.last_exit_short %}
-                                <div class="fw-bold">{{ c.first_entry_short }}</div>
-                                <div style="opacity: 0.8;">{{ c.last_exit_short }}</div>
-                            {% else %}
-                                <span>{{ c.short_label }}</span>
+                    <tr class="matrix-row" data-search="{{ row.employee.full_name|lower }} {{ row.employee.tab_number|lower }} {{ row.employee.department_name|lower }}">
+                        <td class="text-center text-muted matrix-col-idx">{{ forloop.counter }}</td>
+                        <td class="fw-semibold matrix-col-name text-truncate">
+                            <a href="{% url 'employee_detail' row.employee.id %}?date={{ end_date|date:'Y-m-d' }}" class="text-decoration-none text-dark d-block text-truncate" title="{{ row.employee.full_name }}">
+                                {{ row.employee.full_name }}
+                            </a>
+                            {% if row.employee.department_name %}
+                            <div class="text-muted fw-normal text-truncate matrix-dept-sub" style="font-size: 0.65rem;">{{ row.employee.department_name }}</div>
                             {% endif %}
                         </td>
+                        <td class="text-center font-monospace text-secondary">{{ row.employee.tab_number }}</td>
+                        {% for c in row.cells %}
+                        {% with wd=c.date|date:"w" %}
+                        <td class="text-center font-monospace matrix-day-cell {% if wd == '1' and not forloop.first %}matrix-week-start{% endif %} {% if c.css == 'present' %}bg-success-subtle text-success{% elif c.css == 'late' %}bg-warning-subtle text-dark{% elif c.css == 'early' %}bg-info-subtle text-dark{% elif c.css == 'absent' %}bg-danger-subtle text-danger{% elif c.css == 'leave' %}bg-primary-subtle text-primary{% else %}bg-light text-muted{% endif %}"
+                            title="{{ c.date|date:'d.m.Y' }} — {{ row.employee.full_name }}{% if c.first_entry_short or c.last_exit_short %} | {{ c.first_entry_short }} / {{ c.last_exit_short }}{% if c.worked_short_str %} ({{ c.worked_short_str }}){% endif %}{% if c.late_minutes %} [+{{ c.late_minutes }} daq]{% endif %}{% else %} | {{ c.short_label }}{% endif %}">
+                            {% if c.first_entry_short or c.last_exit_short %}
+                                <div class="fw-bold">{{ c.first_entry_short }}</div>
+                                <div style="opacity: 0.78;">{{ c.last_exit_short }}</div>
+                            {% else %}
+                                <span class="small">{{ c.short_label }}</span>
+                            {% endif %}
+                        </td>
+                        {% endwith %}
                         {% endfor %}
-                        <td class="text-center fw-bold text-success">{{ row.report.work_days }}</td>
-                        <td class="text-center fw-bold text-warning-emphasis">{{ row.report.late_days }}</td>
-                        <td class="text-center fw-bold font-monospace">{{ row.report.total_hours }}</td>
+                        <td class="text-center fw-bold text-success matrix-col-sum-1">{{ row.report.work_days }}</td>
+                        <td class="text-center fw-bold text-warning-emphasis matrix-col-sum-2">{{ row.report.late_days }}</td>
+                        <td class="text-center fw-bold font-monospace matrix-col-sum-3">{{ row.report.total_hours }}</td>
                     </tr>
                     {% empty %}
                     <tr><td colspan="40" class="text-center text-muted py-5">Ma'lumot topilmadi</td></tr>
@@ -472,6 +685,61 @@ document.addEventListener('DOMContentLoaded', function () {
         formEl.addEventListener('submit', function () {
             subBtn.disabled = true;
             subBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>...';
+        });
+    }
+
+    // Kunlik matritsa: tezkor qidiruv, ixcham rejim va to'liq ekran
+    const matrixCard = document.getElementById('dailyMatrixCard');
+    const matrixSearch = document.getElementById('matrixQuickSearch');
+    const matrixCounter = document.getElementById('matrixRowCounter');
+    const compactBtn = document.getElementById('matrixCompactBtn');
+    const fullscreenBtn = document.getElementById('matrixFullscreenBtn');
+
+    if (matrixSearch && matrixCard) {
+        const rows = Array.from(matrixCard.querySelectorAll('tbody tr.matrix-row'));
+        const totalCount = rows.length;
+        matrixSearch.addEventListener('input', function () {
+            const q = this.value.trim().toLowerCase();
+            let visible = 0;
+            rows.forEach(function (tr) {
+                const hay = tr.dataset.search || '';
+                const show = !q || hay.includes(q);
+                tr.style.display = show ? '' : 'none';
+                if (show) visible += 1;
+            });
+            if (matrixCounter) {
+                matrixCounter.textContent = q
+                    ? `${visible} / ${totalCount} ta xodim`
+                    : `${totalCount} ta xodim`;
+            }
+        });
+    }
+
+    if (compactBtn && matrixCard) {
+        compactBtn.addEventListener('click', function () {
+            const isCompact = matrixCard.classList.toggle('matrix-compact');
+            this.classList.toggle('btn-secondary', isCompact);
+            this.classList.toggle('btn-outline-secondary', !isCompact);
+            this.querySelector('span').textContent = isCompact ? 'Oddiy' : 'Ixcham';
+        });
+    }
+
+    if (fullscreenBtn && matrixCard) {
+        function setFullscreen(on) {
+            matrixCard.classList.toggle('matrix-fullscreen', on);
+            document.body.style.overflow = on ? 'hidden' : '';
+            fullscreenBtn.classList.toggle('btn-primary', on);
+            fullscreenBtn.classList.toggle('btn-outline-primary', !on);
+            fullscreenBtn.querySelector('i').className = on ? 'fa-solid fa-minimize me-1' : 'fa-solid fa-expand me-1';
+            fullscreenBtn.querySelector('span').textContent = on ? 'Chiqish' : "To'liq ekran";
+        }
+        fullscreenBtn.addEventListener('click', function () {
+            setFullscreen(!matrixCard.classList.contains('matrix-fullscreen'));
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && matrixCard.classList.contains('matrix-fullscreen')) {
+                setFullscreen(false);
+            }
         });
     }
 });

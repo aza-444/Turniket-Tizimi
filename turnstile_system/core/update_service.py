@@ -7,14 +7,17 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+from xml.sax.saxutils import escape as xml_escape
 
 import requests
 
 APP_VERSION = "2.0.0"
 GITHUB_REPO = "aza-444/Turniket-Tizimi"
 GITHUB_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+UPDATER_TASK_NAME = "SmartControlUpdater"
 
 _TRUSTED_ASSET_PREFIXES = (
     "https://github.com/",
@@ -112,31 +115,109 @@ def _launch_windows_installer(
     silent_mode: bool = False,
     is_iexpress_setup: bool = False,
 ) -> Tuple[bool, str]:
-    """Yuklab olingan yangilanuvchini ishga tushiradi (xizmatda fonda jim, oddiy rejimda UAC bilan)."""
+    """Yuklab olingan yangilanuvchini ishga tushiradi (xizmatda mustaqil Task Scheduler vazifasi bilan)."""
     if os.name != "nt":
         return False, "Avtomatik o'rnatish faqat Windows tizimida ishlaydi."
 
     if silent_mode:
+        no_window = 0x08000000  # CREATE_NO_WINDOW
+        args_list = ["/Q"] if is_iexpress_setup else ["--install", "--silent"]
+        args_str = " ".join(args_list)
+
+        # 1. Eng ishonchli usul: Alohida Windows Task Scheduler vazifasi (SmartControlUpdater).
+        # TurniketTizimiServer vazifasi tugatilganda uning Job Object ichidagi bolalari ham o'chib ketmasligi uchun!
+        xml_content = f"""<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Principals>
+    <Principal id="Author">
+      <UserId>S-1-5-18</UserId>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>true</Hidden>
+    <ExecutionTimeLimit>PT10M</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{xml_escape(str(exe_path))}</Command>
+      <Arguments>{xml_escape(args_str)}</Arguments>
+      <WorkingDirectory>{xml_escape(str(exe_path.parent))}</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+"""
+        tmp_xml = None
+        try:
+            with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False, encoding="utf-16") as tf:
+                tf.write(xml_content)
+                tmp_xml = tf.name
+            res_create = subprocess.run(
+                ["schtasks.exe", "/Create", "/TN", UPDATER_TASK_NAME, "/XML", tmp_xml, "/F"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                creationflags=no_window,
+                timeout=15,
+            )
+            if res_create.returncode == 0:
+                res_run = subprocess.run(
+                    ["schtasks.exe", "/Run", "/TN", UPDATER_TASK_NAME],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    creationflags=no_window,
+                    timeout=15,
+                )
+                if res_run.returncode == 0:
+                    return (
+                        True,
+                        "Yangilanish fonda avtomatik o'rnatilmoqda va server qayta ishga tushmoqda (15-25 soniya kuting)...",
+                    )
+        except Exception:
+            pass
+        finally:
+            if tmp_xml and os.path.exists(tmp_xml):
+                try:
+                    os.unlink(tmp_xml)
+                except OSError:
+                    pass
+
+        # 2. Zaxira usul: to'g'ridan-to'g'ri Popen (cmd.exe siz) + CREATE_BREAKAWAY_FROM_JOB
         try:
             detached = 0x00000008  # DETACHED_PROCESS
             new_group = 0x00000200  # CREATE_NEW_PROCESS_GROUP
-            no_window = 0x08000000  # CREATE_NO_WINDOW
-            inner_cmd = (
-                f'"{exe_path}" /Q'
-                if is_iexpress_setup
-                else f'"{exe_path}" --install --silent'
-            )
-            # Avval HTTP status javobi mijozga qaytib ulgurishi uchun 2 soniya kutib keyin yangilaymiz
-            cmd_str = f"timeout /t 2 /nobreak >nul & {inner_cmd}"
-            subprocess.Popen(
-                ["cmd.exe", "/c", cmd_str],
-                cwd=str(exe_path.parent),
-                env=_clean_pyinstaller_env(),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=detached | new_group | no_window,
-            )
+            breakaway = 0x01000000  # CREATE_BREAKAWAY_FROM_JOB
+            cmd = [str(exe_path), *args_list]
+            env = _clean_pyinstaller_env()
+            try:
+                subprocess.Popen(
+                    cmd,
+                    cwd=str(exe_path.parent),
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=breakaway | detached | new_group | no_window,
+                )
+            except OSError:
+                subprocess.Popen(
+                    cmd,
+                    cwd=str(exe_path.parent),
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=detached | new_group | no_window,
+                )
             return (
                 True,
                 "Yangilanish fonda avtomatik o'rnatilmoqda va server qayta ishga tushmoqda (15-25 soniya kuting)...",
@@ -346,6 +427,32 @@ def download_and_launch_update(allow_reinstall: bool = False) -> Tuple[bool, str
         _set_install_state(running=False, stage="error", progress=0, message=msg)
         return False, msg
 
+    if is_admin_proc:
+        # Brauzerning status polleri server o'chishidan oldin "restarting" holatini olishi uchun avval holatni yozamiz
+        _set_install_state(
+            running=False,
+            stage="restarting",
+            progress=98,
+            message="Yangilanish fonda avtomatik o'rnatilmoqda va server qayta ishga tushmoqda (15-25 soniya kuting)...",
+            file_path=str(dest_path),
+        )
+        if "test" not in sys.argv:
+            time.sleep(2.0)
+        ok_launch, launch_msg = _launch_windows_installer(
+            dest_path,
+            silent_mode=True,
+            is_iexpress_setup=is_setup_pkg,
+        )
+        if not ok_launch:
+            _set_install_state(
+                running=False,
+                stage="error",
+                progress=97,
+                message=launch_msg,
+                file_path=str(dest_path),
+            )
+        return ok_launch, launch_msg
+
     _set_install_state(
         stage="launching",
         progress=97,
@@ -355,20 +462,13 @@ def download_and_launch_update(allow_reinstall: bool = False) -> Tuple[bool, str
 
     ok_launch, launch_msg = _launch_windows_installer(
         dest_path,
-        silent_mode=is_admin_proc,
+        silent_mode=False,
         is_iexpress_setup=is_setup_pkg,
     )
-    if ok_launch:
-        final_stage = "restarting" if is_admin_proc else "done"
-        final_pct = 98 if is_admin_proc else 100
-    else:
-        final_stage = "error"
-        final_pct = 97
-
     _set_install_state(
         running=False,
-        stage=final_stage,
-        progress=final_pct,
+        stage="done" if ok_launch else "error",
+        progress=100 if ok_launch else 97,
         message=launch_msg,
         file_path=str(dest_path),
     )

@@ -929,30 +929,60 @@ def build_daily_matrix_report(
     leaves_map: Optional[Dict[int, Set[date]]] = None,
     status_filter: str = "",
     max_days: int = 31,
+    page: int = 1,
 ) -> Dict:
     """
     Gorizontal kunlik matritsa: har bir xodim qatorida tanlangan davrdagi
     har bir kun ustunida aynan o'sha kungi Kirish / Chiqish (HH:MM) vaqti ko'rsatiladi.
+    31 kundan uzun davrlar sahifalarga (bo'limlarga) bo'linadi.
     """
     today = timezone.localtime(timezone.now()).date()
     effective_end = min(end_date, today)
     emp_list = list(employees)
     if effective_end < start_date:
-        return {"days": [], "truncated": False, "rows": []}
+        return {
+            "days": [],
+            "truncated": False,
+            "rows": [],
+            "page": 1,
+            "total_pages": 1,
+            "chunk_start": start_date,
+            "chunk_end": start_date,
+            "has_prev": False,
+            "has_next": False,
+            "prev_page": 1,
+            "next_page": 1,
+            "pages": [],
+        }
 
     total_span_days = (effective_end - start_date).days + 1
     truncated = total_span_days > max_days
-    matrix_end = start_date + timedelta(days=max_days - 1) if truncated else effective_end
-    days = [start_date + timedelta(days=i) for i in range((matrix_end - start_date).days + 1)]
+    total_pages = max(1, (total_span_days + max_days - 1) // max_days)
+    current_page = max(1, min(page, total_pages))
 
-    holidays = holiday_dates if holiday_dates is not None else get_holiday_dates_in_range(start_date, matrix_end)
+    chunk_start = start_date + timedelta(days=(current_page - 1) * max_days)
+    chunk_end = min(effective_end, chunk_start + timedelta(days=max_days - 1))
+    days = [chunk_start + timedelta(days=i) for i in range((chunk_end - chunk_start).days + 1)]
+
+    pages = []
+    for p_idx in range(1, total_pages + 1):
+        p_start = start_date + timedelta(days=(p_idx - 1) * max_days)
+        p_end = min(effective_end, p_start + timedelta(days=max_days - 1))
+        pages.append({
+            "num": p_idx,
+            "start": p_start,
+            "end": p_end,
+            "active": p_idx == current_page,
+        })
+
+    holidays = holiday_dates if holiday_dates is not None else get_holiday_dates_in_range(chunk_start, chunk_end)
     emp_ids = [e.id for e in emp_list]
     if leaves_map is None:
-        leaves_map = get_employee_leave_dates_map(emp_ids, start_date, matrix_end)
+        leaves_map = get_employee_leave_dates_map(emp_ids, chunk_start, chunk_end)
 
     if logs_by_emp is None:
         logs_by_emp = {eid: [] for eid in emp_ids}
-        start_dt, end_dt = get_local_date_range_bounds(start_date, matrix_end + timedelta(days=1))
+        start_dt, end_dt = get_local_date_range_bounds(chunk_start, chunk_end + timedelta(days=1))
         for log in (
             AccessLog.objects.filter(
                 employee_id__in=emp_ids,
@@ -968,11 +998,11 @@ def build_daily_matrix_report(
     for emp in sorted(emp_list, key=lambda e: (e.full_name or "").lower()):
         raw_logs = logs_by_emp.get(emp.id, [])
         emp_leaves = leaves_map.get(emp.id, set())
-        grouped = _group_logs_by_shift_date(emp, raw_logs, start_date, matrix_end)
+        grouped = _group_logs_by_shift_date(emp, raw_logs, chunk_start, chunk_end)
         report = calculate_employee_attendance_report(
             emp,
-            start_date,
-            matrix_end,
+            chunk_start,
+            chunk_end,
             prefetched_logs=raw_logs,
             holiday_dates=holidays,
             leave_dates=emp_leaves,
@@ -1054,4 +1084,13 @@ def build_daily_matrix_report(
         "days": days,
         "truncated": truncated,
         "rows": rows,
+        "page": current_page,
+        "total_pages": total_pages,
+        "chunk_start": chunk_start,
+        "chunk_end": chunk_end,
+        "has_prev": current_page > 1,
+        "has_next": current_page < total_pages,
+        "prev_page": current_page - 1,
+        "next_page": current_page + 1,
+        "pages": pages,
     }

@@ -299,14 +299,6 @@
                 {% include 'core/includes/smart_control_logo.html' with size='32' %}
                 <span>{{ brand.name }}</span>
             </a>
-            {% if org and org.logo or org and org.company_name %}
-            <div class="d-flex align-items-center gap-2 pt-2 border-top border-secondary border-opacity-25 w-100">
-                {% if org.logo %}
-                <img src="{% url 'organization_logo' %}?v={{ org.updated_at|date:'U' }}" alt="{{ org.company_name }}" class="rounded bg-white p-1" style="width: 26px; height: 26px; object-fit: contain;">
-                {% endif %}
-                <span class="small text-white-50 text-truncate">{{ org.company_name }}</span>
-            </div>
-            {% endif %}
         </div>
 
         <ul class="sidebar-menu">

@@ -339,7 +339,7 @@ def _stop_existing_install_processes(port: int, install_dir: Path):
                         pids_to_kill.add(pid)
 
     for pid in pids_to_kill:
-        _run_quiet(["taskkill.exe", "/F", "/T", "/PID", str(pid)])
+        _run_quiet(["taskkill.exe", "/F", "/PID", str(pid)])
 
     # 3. Qo'shimcha himoya: PowerShell Get-NetTCPConnection orqali portni tozalash
     ps_kill = (

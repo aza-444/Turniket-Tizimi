@@ -22,9 +22,9 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Image as RLImage, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from .models import AccessLog, Department, Employee, WorkSchedule
+from .models import AccessLog, Department, Employee, OrganizationSettings, WorkSchedule
 
 
 # ╔═══════════════════════════════════════════════════════════╗
@@ -66,6 +66,105 @@ def _ensure_pdf_unicode_font() -> Tuple[str, str]:
     return _PDF_FONT_REGULAR, _PDF_FONT_BOLD
 
 
+def _get_export_org_branding(company_name_override: str = "") -> Tuple[str, Optional[str], str, str]:
+    """Eksport (Excel/PDF) sarlavhasi uchun tashkilot nomi va logotip fayl yo'lini qaytaradi."""
+    try:
+        org = OrganizationSettings.objects.filter(pk=1).first()
+    except Exception:
+        org = None
+    cname = (company_name_override or (org.company_name if org else "") or "").strip()
+    logo_path = None
+    if org and org.logo:
+        try:
+            p = org.logo.path
+            if p and os.path.isfile(p):
+                logo_path = p
+        except Exception:
+            logo_path = None
+    phone = (org.phone if org else "") or ""
+    address = (org.address if org else "") or ""
+    return cname, logo_path, phone, address
+
+
+def _attach_excel_org_logo(ws, logo_path: Optional[str], anchor_cell: str = "A1", max_w: int = 110, max_h: int = 34) -> bool:
+    """Tashkilot logotipini Excel varag'ining sarlavha qatoriga (anchor_cell) joylashtiradi."""
+    if not logo_path or not os.path.isfile(logo_path):
+        return False
+    try:
+        from PIL import Image as PILImage
+        from openpyxl.drawing.image import Image as XLImage
+
+        with PILImage.open(logo_path) as im:
+            if im.mode not in ("RGB", "RGBA"):
+                im = im.convert("RGBA")
+            im.thumbnail((max_w, max_h))
+            img_buf = io.BytesIO()
+            im.save(img_buf, format="PNG")
+            w_px, h_px = im.size
+
+        img_buf.seek(0)
+        xl_img = XLImage(img_buf)
+        xl_img.width = w_px
+        xl_img.height = h_px
+        ws.row_dimensions[1].height = max(float(ws.row_dimensions[1].height or 26), 36)
+        ws.add_image(xl_img, anchor_cell)
+        return True
+    except Exception:
+        return False
+
+
+def _build_pdf_header_flowables(
+    title_text: str,
+    subtitle_text: str,
+    title_style,
+    sub_style,
+    logo_path: Optional[str] = None,
+    content_width_pt: float = 770.0,
+) -> List:
+    """PDF sarlavhasi uchun tashkilot logotipi va matnli sarlavhani tayyorlaydi."""
+    if not logo_path or not os.path.isfile(logo_path):
+        return [Paragraph(title_text, title_style), Paragraph(subtitle_text, sub_style)]
+
+    try:
+        from PIL import Image as PILImage
+
+        with PILImage.open(logo_path) as im:
+            if im.mode not in ("RGB", "RGBA"):
+                im = im.convert("RGBA")
+            orig_w, orig_h = im.size
+            img_buf = io.BytesIO()
+            im.save(img_buf, format="PNG")
+        img_buf.seek(0)
+
+        max_w = 34 * mm
+        max_h = 14 * mm
+        scale = min(max_w / max(1, orig_w), max_h / max(1, orig_h))
+        w_pt = max(12.0, orig_w * scale)
+        h_pt = max(12.0, orig_h * scale)
+
+        rl_img = RLImage(img_buf, width=w_pt, height=h_pt)
+        left_title = ParagraphStyle(f"{title_style.name}Left", parent=title_style, alignment=0, spaceAfter=2)
+        left_sub = ParagraphStyle(f"{sub_style.name}Left", parent=sub_style, alignment=0, spaceAfter=0)
+
+        logo_col_w = w_pt + 6 * mm
+        text_col_w = max(120.0, content_width_pt - logo_col_w)
+        hdr_tbl = Table(
+            [[rl_img, [Paragraph(title_text, left_title), Paragraph(subtitle_text, left_sub)]]],
+            colWidths=[logo_col_w, text_col_w],
+        )
+        hdr_tbl.setStyle(TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("ALIGN", (0, 0), (0, 0), "LEFT"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+        ]))
+        return [hdr_tbl, Spacer(1, 3.5 * mm)]
+    except Exception:
+        return [Paragraph(title_text, title_style), Paragraph(subtitle_text, sub_style)]
+
+
 # ╔═══════════════════════════════════════════════════════════╗
 # ║                   HISOBOT EKSPORT (EXCEL)                 ║
 # ╚═══════════════════════════════════════════════════════════╝
@@ -95,7 +194,8 @@ def build_report_excel_bytes(
     thin_side = Side(border_style="thin", color="CBD5E1")
     border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
 
-    title_prefix = f"{company_name} — " if company_name else ""
+    org_name, logo_path, _, _ = _get_export_org_branding(company_name)
+    title_prefix = f"{org_name} — " if org_name else ""
     ws.merge_cells("A1:K1")
     ws["A1"] = f"{title_prefix}Xodimlarning davomat hisoboti"
     ws["A1"].font = title_font
@@ -111,6 +211,7 @@ def build_report_excel_bytes(
     ws["A2"].font = subtitle_font
     ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[2].height = 20
+    _attach_excel_org_logo(ws, logo_path)
 
     headers = [
         "#",
@@ -309,16 +410,18 @@ def export_report_to_pdf(
         textColor=colors.white,
     )
 
-    title_prefix = f"{company_name} — " if company_name else ""
-    elements = [
-        Paragraph(f"{title_prefix}Xodimlarning davomat hisoboti", title_style),
-        Paragraph(
-            f"Davr: {start_date.strftime('%d.%m.%Y')} — {end_date.strftime('%d.%m.%Y')} | "
-            f"Ish kunlari: {total_work_days} | Bo'lim: {department_name} | "
-            f"Xodimlar: {len(report_data)}",
-            sub_style,
-        ),
-    ]
+    org_name, logo_path, _, _ = _get_export_org_branding(company_name)
+    title_prefix = f"{org_name} — " if org_name else ""
+    elements = _build_pdf_header_flowables(
+        f"{title_prefix}Xodimlarning davomat hisoboti",
+        f"Davr: {start_date.strftime('%d.%m.%Y')} — {end_date.strftime('%d.%m.%Y')} | "
+        f"Ish kunlari: {total_work_days} | Bo'lim: {department_name} | "
+        f"Xodimlar: {len(report_data)}",
+        title_style,
+        sub_style,
+        logo_path=logo_path,
+        content_width_pt=273 * mm,
+    )
 
     headers = [
         Paragraph("#", header_cell_style),
@@ -443,8 +546,10 @@ def export_logs_to_excel(logs_qs: Iterable[AccessLog], subtitle: str = "") -> Ht
     thin_side = Side(border_style="thin", color="CBD5E1")
     border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
 
+    org_name, logo_path, _, _ = _get_export_org_branding()
+    prefix = f"{org_name} — " if org_name else ""
     ws.merge_cells("A1:I1")
-    ws["A1"] = "Turniket kirish/chiqish jurnali"
+    ws["A1"] = f"{prefix}Turniket kirish/chiqish jurnali"
     ws["A1"].font = title_font
     ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[1].height = 26
@@ -454,6 +559,7 @@ def export_logs_to_excel(logs_qs: Iterable[AccessLog], subtitle: str = "") -> Ht
     ws["A2"].font = subtitle_font
     ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[2].height = 18
+    _attach_excel_org_logo(ws, logo_path)
 
     headers = ["#", "Sana", "Vaqt", "Xodim (F.I.O.)", "Tabel №", "Bo'lim", "Harakat", "Turniket", "Izoh"]
     ws.append([])
@@ -540,13 +646,16 @@ def export_logs_to_pdf(logs_qs: Iterable[AccessLog], subtitle: str = "", max_row
     logs_list = list(logs_qs[:max_rows])
     truncated = len(logs_list) == max_rows
 
-    elements = [
-        Paragraph("Turniket kirish/chiqish jurnali", title_style),
-        Paragraph(
-            f"{subtitle} | Yozuvlar: {len(logs_list)}" + (" (PDF uchun birinchi 3000 ta yozuv)" if truncated else ""),
-            sub_style,
-        ),
-    ]
+    org_name, logo_path, _, _ = _get_export_org_branding()
+    prefix = f"{org_name} — " if org_name else ""
+    elements = _build_pdf_header_flowables(
+        f"{prefix}Turniket kirish/chiqish jurnali",
+        f"{subtitle} | Yozuvlar: {len(logs_list)}" + (" (PDF uchun birinchi 3000 ta yozuv)" if truncated else ""),
+        title_style,
+        sub_style,
+        logo_path=logo_path,
+        content_width_pt=277 * mm,
+    )
 
     headers = [
         Paragraph("#", hdr_style),
@@ -821,11 +930,13 @@ def export_timesheet_t13_excel(t13_data: Dict, dept_name: str = "Barcha bo'limla
     thin_side = Side(border_style="thin", color="CBD5E1")
     border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
 
+    org_name, logo_path, _, _ = _get_export_org_branding()
+    prefix = f"{org_name} — " if org_name else ""
     total_cols = 4 + num_days + 9  # #, FIO, Tabel, Bolim + 1..31 + 1-15, 16-31, Keldi, Kelmadi, Kech, Soat, Jarima, OT, Jami Maosh
     last_col_letter = get_column_letter(total_cols)
 
     ws.merge_cells(f"A1:{last_col_letter}1")
-    ws["A1"] = f"T-13 Ish vaqti tabeli va ish haqi hisob-kitobi — {month:02d}.{year}"
+    ws["A1"] = f"{prefix}T-13 Ish vaqti tabeli va ish haqi hisob-kitobi — {month:02d}.{year}"
     ws["A1"].font = title_font
     ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[1].height = 26
@@ -835,6 +946,7 @@ def export_timesheet_t13_excel(t13_data: Dict, dept_name: str = "Barcha bo'limla
     ws["A2"].font = subtitle_font
     ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[2].height = 18
+    _attach_excel_org_logo(ws, logo_path)
 
     headers = ["#", "Xodim (F.I.O.)", "Tabel №", "Bo'lim"]
     headers.extend([str(d) for d in range(1, num_days + 1)])
@@ -975,10 +1087,16 @@ def export_timesheet_t13_pdf(t13_data: Dict, dept_name: str = "Barcha bo'limlar"
         "T13Sub", parent=styles["Normal"], fontName=font_reg, fontSize=8, alignment=1, textColor=colors.HexColor("#475569"), spaceAfter=6
     )
 
-    elements = [
-        Paragraph(f"T-13 Ish vaqti tabeli va ish haqi — {month:02d}.{year}", title_style),
-        Paragraph(f"Bo'lim: {dept_name} | Xodimlar soni: {len(rows)} ta", sub_style),
-    ]
+    org_name, logo_path, _, _ = _get_export_org_branding()
+    prefix = f"{org_name} — " if org_name else ""
+    elements = _build_pdf_header_flowables(
+        f"{prefix}T-13 Ish vaqti tabeli va ish haqi — {month:02d}.{year}",
+        f"Bo'lim: {dept_name} | Xodimlar soni: {len(rows)} ta",
+        title_style,
+        sub_style,
+        logo_path=logo_path,
+        content_width_pt=285 * mm,
+    )
 
     headers = ["#", "Xodim", "Tab"] + [str(d) for d in range(1, num_days + 1)] + ["Keldi", "Soat", "Maosh"]
     table_data = [headers]
@@ -1063,7 +1181,8 @@ def export_daily_detail_report_excel(
     thin_side = Side(border_style="thin", color="CBD5E1")
     border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
 
-    prefix = f"{company_name} — " if company_name else ""
+    org_name, logo_path, _, _ = _get_export_org_branding(company_name)
+    prefix = f"{org_name} — " if org_name else ""
     ws.merge_cells("A1:M1")
     ws["A1"] = f"{prefix}{title}"
     ws["A1"].font = title_font
@@ -1075,6 +1194,7 @@ def export_daily_detail_report_excel(
     ws["A2"].font = subtitle_font
     ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[2].height = 18
+    _attach_excel_org_logo(ws, logo_path)
 
     headers = [
         "#", "Sana", "Kun", "Xodim (F.I.O.)", "Tabel №", "Bo'lim",
@@ -1185,11 +1305,16 @@ def export_daily_detail_report_pdf(
     cell_style = ParagraphStyle("DDCell", parent=styles["Normal"], fontName=font_reg, fontSize=7.2, leading=9)
     hdr_style = ParagraphStyle("DDHdr", parent=styles["Normal"], fontName=font_bold, fontSize=7.5, alignment=1, textColor=colors.white)
 
-    prefix = f"{company_name} — " if company_name else ""
-    elements = [
-        Paragraph(f"{prefix}{title}", title_style),
-        Paragraph(f"Davr: {start_date:%d.%m.%Y} — {end_date:%d.%m.%Y} | Bo'lim: {department_name} | Qatorlar: {len(daily_rows)}", sub_style),
-    ]
+    org_name, logo_path, _, _ = _get_export_org_branding(company_name)
+    prefix = f"{org_name} — " if org_name else ""
+    elements = _build_pdf_header_flowables(
+        f"{prefix}{title}",
+        f"Davr: {start_date:%d.%m.%Y} — {end_date:%d.%m.%Y} | Bo'lim: {department_name} | Qatorlar: {len(daily_rows)}",
+        title_style,
+        sub_style,
+        logo_path=logo_path,
+        content_width_pt=281 * mm,
+    )
 
     headers = [
         Paragraph("#", hdr_style),
@@ -1291,14 +1416,16 @@ def export_daily_matrix_report_excel(
     thin_side = Side(border_style="thin", color="CBD5E1")
     border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
 
+    org_name, logo_path, _, _ = _get_export_org_branding(company_name)
     total_cols = 4 + num_days + 3
     last_col = get_column_letter(total_cols)
-    prefix = f"{company_name} — " if company_name else ""
+    prefix = f"{org_name} — " if org_name else ""
     ws.merge_cells(f"A1:{last_col}1")
     ws["A1"] = f"{prefix}Kunlik kirish-chiqish matritsasi ({start_date:%d.%m.%Y} — {end_date:%d.%m.%Y})"
     ws["A1"].font = Font(name="Calibri", size=13, bold=True)
     ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[1].height = 24
+    _attach_excel_org_logo(ws, logo_path)
 
     headers = ["#", "Xodim", "Tabel №", "Bo'lim"] + [d.strftime("%d.%m") for d in days] + ["Keldi", "Kech.", "Soat"]
     ws.append(headers)
@@ -1383,11 +1510,16 @@ def export_daily_matrix_report_pdf(
     title_style = ParagraphStyle("DMTitle", parent=styles["Heading2"], fontName=font_bold, fontSize=12, alignment=1, spaceAfter=2)
     sub_style = ParagraphStyle("DMSub", parent=styles["Normal"], fontName=font_reg, fontSize=8, alignment=1, textColor=colors.HexColor("#475569"), spaceAfter=6)
 
-    prefix = f"{company_name} — " if company_name else ""
-    elements = [
-        Paragraph(f"{prefix}Kunlik kirish-chiqish matritsasi", title_style),
-        Paragraph(f"Davr: {start_date:%d.%m.%Y} — {end_date:%d.%m.%Y} | Bo'lim: {department_name} | Xodimlar: {len(rows)}", sub_style),
-    ]
+    org_name, logo_path, _, _ = _get_export_org_branding(company_name)
+    prefix = f"{org_name} — " if org_name else ""
+    elements = _build_pdf_header_flowables(
+        f"{prefix}Kunlik kirish-chiqish matritsasi",
+        f"Davr: {start_date:%d.%m.%Y} — {end_date:%d.%m.%Y} | Bo'lim: {department_name} | Xodimlar: {len(rows)}",
+        title_style,
+        sub_style,
+        logo_path=logo_path,
+        content_width_pt=285 * mm,
+    )
 
     headers = ["#", "Xodim", "Tab"] + [d.strftime("%d.%m") for d in days] + ["Keldi", "Soat"]
     table_data = [headers]
