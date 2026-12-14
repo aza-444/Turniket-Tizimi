@@ -371,10 +371,6 @@
             {% if request.user.is_superuser or request.user.profile.is_admin %}
             <li class="sidebar-item mt-3 pt-2 border-top border-secondary border-opacity-25">
                 <small class="text-uppercase text-white-50 fw-bold px-3 d-block mb-1" style="font-size: 0.72rem; letter-spacing: 0.5px;">{{ t.management_section }}</small>
-                <a href="{% url 'organization_settings' %}" class="sidebar-link {% if current_page == 'organization_settings' %}active{% endif %}">
-                    <i class="fa-solid fa-building-shield text-primary"></i>
-                    <span>{{ t.organization_settings }}</span>
-                </a>
                 <a href="{% url 'backup_settings' %}" class="sidebar-link {% if current_page == 'backup_settings' %}active{% endif %}">
                     <i class="fa-solid fa-database text-success"></i>
                     <span>{{ t.backup_settings }}</span>

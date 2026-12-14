@@ -6,7 +6,6 @@ from .models import (
     TurnstileDevice,
     WorkSchedule,
     TelegramBotSettings,
-    OrganizationSettings,
     Holiday,
     EmployeeLeave,
     BackupSettings,
@@ -50,11 +49,6 @@ class WorkScheduleAdmin(admin.ModelAdmin):
 @admin.register(TelegramBotSettings)
 class TelegramBotSettingsAdmin(admin.ModelAdmin):
     list_display = ["is_enabled", "notify_entry", "notify_exit", "total_sent", "last_sent_at"]
-
-
-@admin.register(OrganizationSettings)
-class OrganizationSettingsAdmin(admin.ModelAdmin):
-    list_display = ["company_name", "phone", "updated_at"]
 
 
 @admin.register(Holiday)

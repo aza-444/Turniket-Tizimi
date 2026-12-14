@@ -9,7 +9,6 @@ from .models import (
     TurnstileDevice,
     WorkSchedule,
     TelegramBotSettings,
-    OrganizationSettings,
     Holiday,
     EmployeeLeave,
     BackupSettings,
@@ -352,30 +351,6 @@ class TelegramBotSettingsForm(forms.ModelForm):
     def clean_monthly_report_day(self):
         val = self.cleaned_data.get("monthly_report_day") or 1
         return max(1, min(28, int(val)))
-
-
-class OrganizationSettingsForm(forms.ModelForm):
-    """Mijoz tashkilot nomi va logotipini sozlash formasi."""
-
-    class Meta:
-        model = OrganizationSettings
-        fields = ["company_name", "logo", "address", "phone"]
-        widgets = {
-            "company_name": forms.TextInput(attrs={"class": "form-control", "placeholder": "Smart Control"}),
-            "logo": forms.ClearableFileInput(attrs={"class": "form-control", "accept": ".png,.jpg,.jpeg,.webp,.svg"}),
-            "address": forms.TextInput(attrs={"class": "form-control", "placeholder": "Toshkent sh., ..."}),
-            "phone": forms.TextInput(attrs={"class": "form-control", "placeholder": "+998 71 000 00 00"}),
-        }
-
-    def clean_logo(self):
-        f = self.cleaned_data.get("logo")
-        if f and hasattr(f, "name"):
-            ext = Path(f.name).suffix.lower()
-            if ext not in (".png", ".jpg", ".jpeg", ".webp", ".svg"):
-                raise forms.ValidationError("Logo uchun faqat PNG, JPG, WEBP yoki SVG ruxsat etiladi!")
-            if getattr(f, "size", 0) > 3 * 1024 * 1024:
-                raise forms.ValidationError("Logo hajmi 3 MB dan oshmasligi kerak!")
-        return f
 
 
 class HolidayForm(forms.ModelForm):

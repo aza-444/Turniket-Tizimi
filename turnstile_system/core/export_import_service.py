@@ -24,7 +24,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Image as RLImage, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from .models import AccessLog, Department, Employee, OrganizationSettings, WorkSchedule
+from .models import AccessLog, Department, Employee, WorkSchedule
 
 
 # ╔═══════════════════════════════════════════════════════════╗
@@ -67,23 +67,8 @@ def _ensure_pdf_unicode_font() -> Tuple[str, str]:
 
 
 def _get_export_org_branding(company_name_override: str = "") -> Tuple[str, Optional[str], str, str]:
-    """Eksport (Excel/PDF) sarlavhasi uchun tashkilot nomi va logotip fayl yo'lini qaytaradi."""
-    try:
-        org = OrganizationSettings.objects.filter(pk=1).first()
-    except Exception:
-        org = None
-    cname = (company_name_override or (org.company_name if org else "") or "").strip()
-    logo_path = None
-    if org and org.logo:
-        try:
-            p = org.logo.path
-            if p and os.path.isfile(p):
-                logo_path = p
-        except Exception:
-            logo_path = None
-    phone = (org.phone if org else "") or ""
-    address = (org.address if org else "") or ""
-    return cname, logo_path, phone, address
+    """Eksport (Excel/PDF) sarlavhasi uchun tashkilot brendi o'chirilgan (faqat Smart Control)."""
+    return "", None, "", ""
 
 
 def _attach_excel_org_logo(ws, logo_path: Optional[str], anchor_cell: str = "A1", max_w: int = 110, max_h: int = 34) -> bool:

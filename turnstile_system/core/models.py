@@ -478,28 +478,6 @@ class TelegramBotSettings(models.Model):
         return result
 
 
-class OrganizationSettings(models.Model):
-    """Mijoz tashkilot nomi va logotipi sozlamalari (singleton)."""
-
-    company_name = models.CharField("Tashkilot nomi", max_length=200, blank=True, default="")
-    logo = models.FileField("Tashkilot logotipi", upload_to="org_logos/", blank=True, null=True)
-    address = models.CharField("Manzil", max_length=255, blank=True, default="")
-    phone = models.CharField("Tashkilot telefoni", max_length=50, blank=True, default="")
-    updated_at = models.DateTimeField("Yangilangan", auto_now=True)
-
-    class Meta:
-        verbose_name = "Tashkilot sozlamalari"
-        verbose_name_plural = "Tashkilot sozlamalari"
-
-    def __str__(self) -> str:
-        return self.company_name or "Tashkilot sozlamalari"
-
-    @classmethod
-    def get_solo(cls) -> "OrganizationSettings":
-        obj, _ = cls.objects.get_or_create(pk=1)
-        return obj
-
-
 class Holiday(models.Model):
     """Bayram va umumiy dam olish kunlari."""
 

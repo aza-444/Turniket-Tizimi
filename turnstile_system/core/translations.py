@@ -18,7 +18,6 @@ TRANSLATIONS = {
         "reports": "Hisobotlar",
         "departments": "Bo'limlar",
         "holidays_leaves": "Bayramlar & Ta'tillar",
-        "organization_settings": "Tashkilot & Logo",
         "backup_settings": "Zaxira nusxa (Backup)",
         "timesheet_t13": "T-13 Tabel & Maosh",
         "audit_logs": "Audit jurnali",
@@ -213,13 +212,6 @@ TRANSLATIONS = {
         "leave_type_label": "Sabab turi *",
         "leave_list_title": "Ta'til va sababli kunlar ro'yxati",
         "leave_empty": "Ta'til yoki sababli kunlar kiritilmagan",
-        "org_subtitle": "Asosiy Smart Control logotipi yoniga mijoz tashkiloti nomi va logotipini qo'shish",
-        "org_info_title": "Tashkilot ma'lumotlari",
-        "org_name_label": "Tashkilot nomi",
-        "org_logo_label": "Tashkilot logotipi (PNG, JPG, WEBP, SVG — max 3 MB)",
-        "org_phone_label": "Tashkilot telefoni",
-        "org_address_label": "Manzil",
-        "org_preview_title": "Logotiplar ko'rinishi (Oldindan ko'rish)",
         "backup_subtitle": "Ma'lumotlar bazasini siz ko'rsatgan papkaga yoki Telegramga avtomatik kunlik zaxira nusxasini saqlash",
         "backup_run_now": "Hozir zaxira olish",
         "backup_saved_list": "Saqlangan zaxira nusxalari",
@@ -405,14 +397,6 @@ TRANSLATIONS = {
         "t13_penalty_per_min": "Kechikish jarimasi (so'm/daq)",
         "t13_ot_mult": "Ortiqcha ish koeffitsienti",
 
-        # Tashkilot sozlamalari qo'shimcha
-        "org_name_hint": "Kiritilsa, faqat eksport qilingan Excel (.xlsx) va PDF (.pdf) hisobotlar sarlavhasida chiqadi.",
-        "org_logo_hint": "Yuklangan rasm/logotip faqat Excel (.xlsx) va PDF (.pdf) hisobotlarni yuklab olganda sarlavhada chiqadi (web-saytda esa faqat Smart Control brendi turadi).",
-        "org_preview_main": "1. Asosiy mahsulot logotipi (doimiy):",
-        "org_preview_client": "2. Excel / PDF eksport sarlavhasida chiqadigan tashkilot logosi:",
-        "org_preview_report_suffix": "Davomat hisoboti",
-        "org_preview_note": "Tashkilot nomi va logosi faqat Excel va PDF hisobotlarda chiqadi; web-dasturning o'zida faqat Smart Control brendi ko'rsatiladi.",
-
         # Zaxira nusxa (Backup) qo'shimcha
         "backup_enabled_badge": "Avto-zaxira yoqilgan",
         "backup_disabled_badge": "O'chirilgan",
@@ -523,7 +507,6 @@ TRANSLATIONS = {
         "reports": "Отчёты",
         "departments": "Отделы",
         "holidays_leaves": "Праздники и Отпуска",
-        "organization_settings": "Организация и Логотип",
         "backup_settings": "Резервное копирование",
         "timesheet_t13": "Табель Т-13 и Зарплата",
         "audit_logs": "Журнал аудита",
@@ -718,13 +701,6 @@ TRANSLATIONS = {
         "leave_type_label": "Тип причины *",
         "leave_list_title": "Список отпусков и больничных",
         "leave_empty": "Записи отсутствуют",
-        "org_subtitle": "Добавить название и логотип вашей организации рядом с основным логотипом Smart Control",
-        "org_info_title": "Данные организации",
-        "org_name_label": "Название организации",
-        "org_logo_label": "Логотип организации (PNG, JPG, WEBP, SVG — макс. 3 МБ)",
-        "org_phone_label": "Телефон организации",
-        "org_address_label": "Адрес",
-        "org_preview_title": "Предпросмотр логотипов",
         "backup_subtitle": "Автоматическое ежедневное резервное копирование базы данных в выбранную папку или Telegram",
         "backup_run_now": "Создать резервную копию сейчас",
         "backup_saved_list": "Сохранённые резервные копии",
@@ -909,14 +885,6 @@ TRANSLATIONS = {
         "t13_base_salary": "Базовый оклад / ставка (сум)",
         "t13_penalty_per_min": "Штраф за опоздание (сум/мин)",
         "t13_ot_mult": "Коэффициент сверхурочных",
-
-        # Настройки организации (дополнительно)
-        "org_name_hint": "Если указано, выводится только в шапке экспортируемых отчётов Excel (.xlsx) и PDF (.pdf).",
-        "org_logo_hint": "Загруженный логотип отображается только в шапке отчётов Excel (.xlsx) и PDF (.pdf) (на сайте всегда остаётся бренд Smart Control).",
-        "org_preview_main": "1. Основной логотип системы (постоянный):",
-        "org_preview_client": "2. Логотип организации для отчётов Excel / PDF:",
-        "org_preview_report_suffix": "Отчёт о посещаемости",
-        "org_preview_note": "Название и логотип организации выводятся только в отчётах Excel и PDF; в самом веб-интерфейсе отображается бренд Smart Control.",
 
         # Резервное копирование (дополнительно)
         "backup_enabled_badge": "Автокопирование включено",

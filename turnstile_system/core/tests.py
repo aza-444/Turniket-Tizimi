@@ -502,43 +502,22 @@ class TurnstileSystemTests(TestCase):
         self.assertEqual(rep["leave_days"], 1)
         self.assertEqual(rep["absent_days"], 3)
 
-    def test_organization_dual_logo_and_settings_page(self):
-        """Tashkilot logotipi va nomi faqat Excel/PDF eksportlarda chiqishi, web-UI da faqat Smart Control qolishi."""
+    def test_organization_logo_feature_removed(self):
+        """Tashkilot & Logo bo'limi to'liq olib tashlanganligi va web/eksport faqat Smart Control brendi bilan ishlashi."""
         import io
-        from PIL import Image as PILImage
         from openpyxl import load_workbook
-        from django.core.files.uploadedfile import SimpleUploadedFile
-        from core.models import OrganizationSettings
 
         self.client.force_login(self.admin_user)
-        img_buf = io.BytesIO()
-        PILImage.new("RGBA", (24, 24), (37, 99, 235, 255)).save(img_buf, format="PNG")
-        logo_file = SimpleUploadedFile("client_logo.png", img_buf.getvalue(), content_type="image/png")
-        res = self.client.post(reverse("organization_settings"), {
-            "company_name": "Yangi Zavod MChJ",
-            "phone": "+998 71 200 00 00",
-            "address": "Toshkent",
-            "logo": logo_file,
-        })
-        self.assertEqual(res.status_code, 302)
-        org = OrganizationSettings.get_solo()
-        self.assertEqual(org.company_name, "Yangi Zavod MChJ")
 
-        logo_resp = self.client.get(reverse("organization_logo"))
-        self.assertEqual(logo_resp.status_code, 200)
-        logo_resp.close()
+        self.assertEqual(self.client.get("/settings/organization/").status_code, 404)
+        self.assertEqual(self.client.get("/organization/logo/").status_code, 404)
 
-        # Sozlamalar sahifasining o'zida namuna ko'rinadi
-        org_page = self.client.get(reverse("organization_settings"))
-        self.assertContains(org_page, reverse("organization_logo"))
-
-        # Web interfeysda (dashboard / login) tashkilot logosi va nomi chiqmaydi — faqat Smart Control
         dash = self.client.get(reverse("dashboard"))
+        self.assertEqual(dash.status_code, 200)
         self.assertContains(dash, "Smart Control")
-        self.assertNotContains(dash, "Yangi Zavod MChJ")
-        self.assertNotContains(dash, reverse("organization_logo"))
+        self.assertNotContains(dash, "/settings/organization/")
+        self.assertNotContains(dash, "Tashkilot &amp; Logo")
 
-        # Excel (.xlsx) eksportlarda tashkilot nomi va logotipi chiqadi
         for xl_url in (
             reverse("reports_export_excel") + "?start_date=2025-11-01&end_date=2025-11-05",
             reverse("timesheet_t13_export_excel") + "?month=2025-11",
@@ -548,10 +527,8 @@ class TurnstileSystemTests(TestCase):
             self.assertEqual(xl_res.status_code, 200)
             wb = load_workbook(io.BytesIO(xl_res.content))
             ws = wb.active
-            self.assertIn("Yangi Zavod MChJ", str(ws["A1"].value or ""))
-            self.assertEqual(len(getattr(ws, "_images", [])), 1)
+            self.assertEqual(len(getattr(ws, "_images", [])), 0)
 
-        # PDF (.pdf) eksportlarda tashkilot logotipi (/Subtype /Image) chiqadi
         for pdf_url in (
             reverse("reports_export_pdf") + "?start_date=2025-11-01&end_date=2025-11-05",
             reverse("timesheet_t13_export_pdf") + "?month=2025-11",
@@ -560,17 +537,11 @@ class TurnstileSystemTests(TestCase):
             pdf_res = self.client.get(pdf_url)
             self.assertEqual(pdf_res.status_code, 200)
             self.assertEqual(pdf_res["Content-Type"], "application/pdf")
-            self.assertIn(b"/Subtype /Image", pdf_res.content)
 
         self.client.logout()
         login_res = self.client.get(reverse("login"))
         self.assertContains(login_res, "Smart Control")
-        self.assertNotContains(login_res, "Yangi Zavod MChJ")
-        self.assertNotContains(login_res, reverse("organization_logo"))
-
-        # Faylni testdan keyin tozalash
-        if org.logo:
-            org.logo.delete(save=False)
+        self.assertNotContains(login_res, "/organization/logo/")
 
     def test_database_backup_to_custom_folder_and_download(self):
         """Tanlangan papkaga zaxira nusxa olish, ro'yxatdan ko'rish va yuklab olish."""
@@ -1118,11 +1089,6 @@ class SmartControlV2FeaturesTests(TestCase):
 
     def test_alfa_savdo_removed_and_russian_translations(self):
         """Alfa Savdo olib tashlanganligi hamda barcha sahifalar RU tilida to'liq tarjima qilinishi."""
-        from core.forms import OrganizationSettingsForm
-
-        form = OrganizationSettingsForm()
-        self.assertEqual(form.fields["company_name"].widget.attrs.get("placeholder"), "Smart Control")
-
         tz = timezone.get_current_timezone()
         AccessLog.objects.create(
             employee=self.emp, action="KIRISH", timestamp=timezone.make_aware(datetime.combine(timezone.localdate(), time(9, 0)), tz)
@@ -1131,9 +1097,9 @@ class SmartControlV2FeaturesTests(TestCase):
         self.client.force_login(self.admin_user)
         self.client.get(reverse("set_language") + "?lang=ru")
 
-        r_org = self.client.get(reverse("organization_settings"))
-        self.assertNotContains(r_org, "Alfa Savdo")
-        self.assertContains(r_org, "Данные организации")
+        r_dash = self.client.get(reverse("dashboard"))
+        self.assertNotContains(r_dash, "Alfa Savdo")
+        self.assertContains(r_dash, "Smart Control")
 
         r_hol = self.client.get(reverse("holidays_leaves"))
         self.assertContains(r_hol, "Добавить праздник")
@@ -1213,10 +1179,6 @@ class SmartControlV2FeaturesTests(TestCase):
         self.assertContains(r_t13, "Штрафы / Сверхурочные")
         self.assertContains(r_t13, "Фонд оплаты труда")
         self.assertNotContains(r_t13, "Jarima / OT haq")
-
-        r_org = self.client.get(reverse("organization_settings"))
-        self.assertContains(r_org, "1. Основной логотип системы")
-        self.assertNotContains(r_org, "Asosiy mahsulot logotipi")
 
         r_bak = self.client.get(reverse("backup_settings"))
         self.assertContains(r_bak, "Место хранения и расписание копирования")

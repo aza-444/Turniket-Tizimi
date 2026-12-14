@@ -21,13 +21,13 @@ from django.contrib.auth.models import User
 
 from .models import (
     Department, Employee, AccessLog, UserProfile, TurnstileDevice, WorkSchedule,
-    TelegramBotSettings, OrganizationSettings, Holiday, EmployeeLeave, BackupSettings,
+    TelegramBotSettings, Holiday, EmployeeLeave, BackupSettings,
     AuditLog, LicenseSettings,
 )
 from .forms import (
     EmployeeForm, DepartmentForm, AccessLogForm, UserCreateForm, UserEditForm,
     TurnstileDeviceForm, WorkScheduleForm, TelegramBotSettingsForm,
-    OrganizationSettingsForm, HolidayForm, EmployeeLeaveForm, BackupSettingsForm,
+    HolidayForm, EmployeeLeaveForm, BackupSettingsForm,
 )
 from .decorators import admin_required, hr_required, security_required
 from .hikvision_service import (
@@ -1129,8 +1129,7 @@ def _build_report_context(request):
     total_seconds_sum = sum(r.get("total_worked_seconds", 0) for r in report_data)
     summary_hours = f"{total_seconds_sum // 3600}:{(total_seconds_sum % 3600) // 60:02d}"
 
-    org = OrganizationSettings.objects.filter(pk=1).first()
-    company_name = org.company_name if org else ""
+    company_name = ""
 
     return {
         "report_type": report_type,
@@ -2073,21 +2072,8 @@ def telegram_send_monthly_report_view(request):
 
 
 # ╔═══════════════════════════════════════════════════════════╗
-# ║         TASHKILOT & LOGO / XODIM RASMI / MEDIA            ║
+# ║                XODIM RASMI / MEDIA                        ║
 # ╚═══════════════════════════════════════════════════════════╝
-
-def organization_logo_view(request):
-    """Yuklangan mijoz tashkilot logotipini berish (login sahifasi uchun ham ochiq)."""
-    org = OrganizationSettings.objects.filter(pk=1).first()
-    if not org or not org.logo:
-        raise Http404("Logo topilmadi")
-    try:
-        file_path = org.logo.path
-        ctype, _ = mimetypes.guess_type(file_path)
-        return FileResponse(open(file_path, "rb"), content_type=ctype or "image/png")
-    except Exception:
-        raise Http404("Logo fayli mavjud emas")
-
 
 @login_required
 def employee_photo_view(request, pk):
@@ -2135,26 +2121,6 @@ def employee_refresh_photo_view(request, pk):
     else:
         messages.warning(request, "Turniketda bu xodimning yuz rasmi topilmadi.")
     return redirect("employee_detail", pk=pk)
-
-
-@admin_required
-def organization_settings_view(request):
-    """Mijoz tashkiloti nomi va logotipini sozlash (Smart Control asosiy logodan keyin ko'rinadi)."""
-    org = OrganizationSettings.get_solo()
-    if request.method == "POST":
-        form = OrganizationSettingsForm(request.POST, request.FILES, instance=org)
-        if form.is_valid():
-            form.save()
-            messages.success(request, "Tashkilot ma'lumotlari va logotipi saqlandi!")
-            return redirect("organization_settings")
-    else:
-        form = OrganizationSettingsForm(instance=org)
-
-    return render(request, "core/organization_settings.html", {
-        "form": form,
-        "org_obj": org,
-        "current_page": "organization_settings",
-    })
 
 
 # ╔═══════════════════════════════════════════════════════════╗

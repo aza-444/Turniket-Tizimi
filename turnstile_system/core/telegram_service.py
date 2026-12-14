@@ -548,7 +548,7 @@ def send_document_to_telegram(
 
 def send_daily_summary_report(target_date=None, force: bool = False) -> Tuple[bool, str]:
     """Kunlik davomat xulosasini Telegram chatlariga yuboradi."""
-    from .models import Employee, OrganizationSettings
+    from .models import Employee
     from .attendance_calculator import (
         get_local_date_range_bounds,
         get_holiday_dates_in_range,
@@ -596,12 +596,9 @@ def send_daily_summary_report(target_date=None, force: bool = False) -> Tuple[bo
         elif rep_date.weekday() in emp.effective_work_weekdays and rep_date not in holidays:
             absent_count += 1
 
-    org = OrganizationSettings.objects.filter(pk=1).first()
-    org_header = f"🏢 <b>{html.escape(org.company_name)}</b>\n" if (org and org.company_name) else ""
-
     lines = [
         f"📊 <b>Smart Control — Kunlik davomat hisoboti</b>",
-        f"{org_header}📅 <b>Sana:</b> <code>{rep_date.strftime('%d.%m.%Y')}</code>",
+        f"📅 <b>Sana:</b> <code>{rep_date.strftime('%d.%m.%Y')}</code>",
         "",
         f"👥 <b>Jami faol xodimlar:</b> {len(emps)}",
         f"🟢 <b>Kelganlar:</b> {present_count}",
@@ -643,7 +640,7 @@ def send_daily_summary_report(target_date=None, force: bool = False) -> Tuple[bo
 def send_monthly_summary_report(year: Optional[int] = None, month: Optional[int] = None, force: bool = False) -> Tuple[bool, str]:
     """Oylik davomat xulosasi va Excel faylini Telegram chatlariga yuboradi."""
     import calendar
-    from .models import Employee, OrganizationSettings
+    from .models import Employee
     from .attendance_calculator import (
         calculate_employee_attendance_report,
         get_local_date_range_bounds,
@@ -698,8 +695,7 @@ def send_monthly_summary_report(year: Optional[int] = None, month: Optional[int]
         for emp in emps
     ]
 
-    org = OrganizationSettings.objects.filter(pk=1).first()
-    company_name = org.company_name if org else ""
+    company_name = ""
     total_work_days = sum(
         1 for i in range((effective_end - start_d).days + 1)
         if (start_d + timedelta(days=i)).weekday() < 5 and (start_d + timedelta(days=i)) not in holidays

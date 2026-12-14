@@ -70,9 +70,7 @@ urlpatterns = [
     path("telegram-settings/send-daily-report/", views.telegram_send_daily_report_view, name="telegram_send_daily_report"),
     path("telegram-settings/send-monthly-report/", views.telegram_send_monthly_report_view, name="telegram_send_monthly_report"),
 
-    # Tashkilot & Logo, Bayramlar & Ta'tillar, Zaxira nusxa (Backup)
-    path("organization/logo/", views.organization_logo_view, name="organization_logo"),
-    path("settings/organization/", views.organization_settings_view, name="organization_settings"),
+    # Bayramlar & Ta'tillar, Zaxira nusxa (Backup)
     path("holidays-leaves/", views.holidays_leaves_view, name="holidays_leaves"),
     path("holidays/create/", views.holiday_create_view, name="holiday_create"),
     path("holidays/<int:pk>/delete/", views.holiday_delete_view, name="holiday_delete"),

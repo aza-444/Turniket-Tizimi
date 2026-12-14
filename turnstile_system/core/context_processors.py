@@ -25,16 +25,8 @@ def translation_context(request):
     if lang not in ("uz", "ru"):
         lang = "uz"
 
-    org = None
-    try:
-        from .models import OrganizationSettings
-        org = OrganizationSettings.objects.filter(pk=1).first()
-    except Exception:
-        org = None
-
     return {
         "current_lang": lang,
         "t": get_translation(lang),
         "brand": BRAND_INFO,
-        "org": org,
     }
