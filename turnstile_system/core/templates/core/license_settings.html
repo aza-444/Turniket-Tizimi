@@ -20,11 +20,11 @@
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <h5 class="fw-bold mb-0">{{ t.lic_status_title }}</h5>
                     {% if license_status.mode == "LICENSED" %}
-                        <span class="badge bg-success px-3 py-2 fs-6"><i class="fa-solid fa-shield-check me-1"></i> Rasmiy faollashtirilgan</span>
+                        <span class="badge bg-success px-3 py-2 fs-6"><i class="fa-solid fa-shield-check me-1"></i> {{ t.lic_mode_licensed }}</span>
                     {% elif license_status.mode == "TRIAL" %}
-                        <span class="badge bg-info text-dark px-3 py-2 fs-6"><i class="fa-solid fa-hourglass-half me-1"></i> Sinov davri: {{ license_status.trial_days_left }} kun qoldi</span>
+                        <span class="badge bg-info text-dark px-3 py-2 fs-6"><i class="fa-solid fa-hourglass-half me-1"></i> {{ t.lic_mode_trial }}: {{ license_status.trial_days_left }} {{ t.lic_days_left }}</span>
                     {% else %}
-                        <span class="badge bg-danger px-3 py-2 fs-6"><i class="fa-solid fa-lock me-1"></i> Muddati tugagan / Faol emas</span>
+                        <span class="badge bg-danger px-3 py-2 fs-6"><i class="fa-solid fa-lock me-1"></i> {{ t.lic_mode_expired }}</span>
                     {% endif %}
                 </div>
 
@@ -46,9 +46,9 @@
                     </div>
                     <div class="col-md-6">
                         <div class="p-3 bg-light rounded-3 border">
-                            <small class="text-muted d-block mb-1">Tashkilot / Muddat:</small>
-                            <div class="fw-bold">{{ license_status.licensed_to|default:"Sinov foydalanuvchisi" }}</div>
-                            <small class="text-muted">Muddat: {{ license_status.expires_at|default:"Cheksiz" }}</small>
+                            <small class="text-muted d-block mb-1">{{ t.lic_org_period }}</small>
+                            <div class="fw-bold">{{ license_status.licensed_to|default:t.lic_trial_user }}</div>
+                            <small class="text-muted">{{ t.lic_expires_lbl }} {{ license_status.expires_at|default:t.lic_unlimited }}</small>
                         </div>
                     </div>
                 </div>
@@ -75,7 +75,7 @@
         </div>
 
         <div class="alert alert-light border shadow-sm">
-            <div class="fw-bold mb-1"><i class="fa-solid fa-headset text-primary me-1"></i> Litsenziya olish uchun murojaat:</div>
+            <div class="fw-bold mb-1"><i class="fa-solid fa-headset text-primary me-1"></i> {{ t.lic_contact_title }}</div>
             <div class="small text-muted">
                 Smart Control
             </div>

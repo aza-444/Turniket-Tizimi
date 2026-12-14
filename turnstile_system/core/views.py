@@ -93,6 +93,43 @@ from .update_service import (
 )
 
 
+_AUDIT_ACTION_RU = {
+    "CREATE": "Создано",
+    "UPDATE": "Изменено",
+    "DELETE": "Удалено",
+    "DOOR": "Управление дверью",
+    "SECURITY": "Безопасность / Вход",
+    "BACKUP": "Резервная копия",
+    "SYNC": "Синхронизация",
+}
+
+
+def _get_req_lang(request) -> str:
+    lang = request.session.get("lang") or request.COOKIES.get("lang") or "uz"
+    return "ru" if lang == "ru" else "uz"
+
+
+def _localize_device_status_msg(msg: str, lang: str) -> str:
+    if lang != "ru" or not msg:
+        return msg
+    if msg == "Aloqa mavjud (200 OK)":
+        return "Связь установлена (200 OK)"
+    if "Parol kiritilmagan" in msg:
+        return "Пароль не указан — введите пароль через «Редактировать»"
+    if "vaqtincha bloklagan" in msg:
+        return msg.replace(
+            "Qurilma IP-manzilni vaqtincha bloklagan",
+            "Устройство временно заблокировало IP",
+        )
+    if "Ulanish vaqti tugadi" in msg:
+        return msg.replace("Ulanish vaqti tugadi", "Таймаут подключения")
+    if msg.startswith("Ulanish xatosi:"):
+        return "Ошибка подключения:" + msg.split(":", 1)[1]
+    if msg.startswith("HTTP xato:"):
+        return "Ошибка HTTP:" + msg.split(":", 1)[1]
+    return msg
+
+
 # ╔═══════════════════════════════════════════════════════════╗
 # ║                      DASHBOARD                           ║
 # ╚═══════════════════════════════════════════════════════════╝
@@ -987,13 +1024,14 @@ def _build_report_context(request):
     if start_date > end_date:
         start_date, end_date = end_date, start_date
 
+    lang = _get_req_lang(request)
     emp_qs = Employee.objects.filter(is_active=True).select_related("department", "schedule")
-    department_name = "Barcha bo'limlar"
+    department_name = "Все отделы" if lang == "ru" else "Barcha bo'limlar"
     if department_id and department_id.isdigit():
         emp_qs = emp_qs.filter(department_id=int(department_id))
         dept_obj = Department.objects.filter(id=int(department_id)).first()
         if dept_obj:
-            department_name = dept_obj.name
+            department_name = dept_obj.display_name(lang)
     if query:
         q_filter = Q(full_name__icontains=query) | Q(tab_number__icontains=query)
         if query.isdigit():
@@ -1065,6 +1103,7 @@ def _build_report_context(request):
             leaves_map=leaves_map,
             status_filter=status_filter,
             discipline_only=(report_type == "late_absent"),
+            lang=lang,
         )
     elif report_type == "daily_matrix":
         try:
@@ -1080,6 +1119,7 @@ def _build_report_context(request):
             leaves_map=leaves_map,
             status_filter=status_filter,
             page=matrix_page,
+            lang=lang,
         )
 
     # Umumiy yig'indi ko'rsatkichlar
@@ -1598,6 +1638,7 @@ def turnstile_device_list(request):
         with ThreadPoolExecutor(max_workers=min(8, len(devices))) as pool:
             probe_results = list(pool.map(_probe, devices))
 
+    lang = _get_req_lang(request)
     device_statuses = []
     online_count = 0
 
@@ -1620,7 +1661,7 @@ def turnstile_device_list(request):
         device_statuses.append({
             "device": dev,
             "is_online": is_ok,
-            "status_message": msg,
+            "status_message": _localize_device_status_msg(msg, lang),
             "info": info,
             "today_logs": today_logs,
         })
@@ -1660,9 +1701,10 @@ def turnstile_device_create(request):
     else:
         form = TurnstileDeviceForm()
 
+    lang = _get_req_lang(request)
     return render(request, "core/turnstile_device_form.html", {
         "form": form,
-        "title": "Yangi turniket qo'shish",
+        "title": "Добавить новый турникет" if lang == "ru" else "Yangi turniket qo'shish",
         "current_page": "turnstiles",
     })
 
@@ -1695,10 +1737,15 @@ def turnstile_device_edit(request, pk):
     else:
         form = TurnstileDeviceForm(instance=device)
 
+    lang = _get_req_lang(request)
     return render(request, "core/turnstile_device_form.html", {
         "form": form,
         "device": device,
-        "title": f"Turniketni tahrirlash: {device.name}",
+        "title": (
+            f"Редактировать турникет: {device.display_name(lang)}"
+            if lang == "ru"
+            else f"Turniketni tahrirlash: {device.name}"
+        ),
         "current_page": "turnstiles",
     })
 
@@ -1881,9 +1928,10 @@ def work_schedule_create(request):
     else:
         form = WorkScheduleForm()
 
+    lang = _get_req_lang(request)
     return render(request, "core/work_schedule_form.html", {
         "form": form,
-        "title": "Yangi ish jadvali qo'shish",
+        "title": "Добавить новый график работы" if lang == "ru" else "Yangi ish jadvali qo'shish",
         "current_page": "schedules",
     })
 
@@ -1903,10 +1951,15 @@ def work_schedule_edit(request, pk):
     else:
         form = WorkScheduleForm(instance=schedule)
 
+    lang = _get_req_lang(request)
     return render(request, "core/work_schedule_form.html", {
         "form": form,
         "schedule": schedule,
-        "title": f"Jadvalni tahrirlash: {schedule.name}",
+        "title": (
+            f"Редактировать график: {schedule.display_name(lang)}"
+            if lang == "ru"
+            else f"Jadvalni tahrirlash: {schedule.name}"
+        ),
         "current_page": "schedules",
     })
 
@@ -2255,7 +2308,7 @@ def backup_delete_view(request, filename):
 
 def _build_t13_context(request):
     today = timezone.localtime(timezone.now()).date()
-    lang = request.session.get("lang", "uz")
+    lang = _get_req_lang(request)
 
     req_year = request.GET.get("year", "").strip()
     req_month_num = request.GET.get("month_num", "").strip()
@@ -2287,7 +2340,7 @@ def _build_t13_context(request):
         emps = emps.filter(department_id=int(dept_id))
         d_obj = Department.objects.filter(pk=int(dept_id)).first()
         if d_obj:
-            dept_name = d_obj.name
+            dept_name = d_obj.display_name(lang)
     if q:
         emps = emps.filter(Q(full_name__icontains=q) | Q(tab_number__icontains=q))
 
@@ -2397,12 +2450,22 @@ def audit_log_list_view(request):
         except ValueError:
             pass
 
+    lang = _get_req_lang(request)
     paginator = Paginator(qs, 50)
     page_obj = paginator.get_page(request.GET.get("page"))
 
+    if lang == "ru":
+        action_choices = [(code, _AUDIT_ACTION_RU.get(code, lbl)) for code, lbl in AuditLog.ACTION_CHOICES]
+        for obj in page_obj:
+            obj.action_label = _AUDIT_ACTION_RU.get(obj.action, obj.get_action_display())
+    else:
+        action_choices = AuditLog.ACTION_CHOICES
+        for obj in page_obj:
+            obj.action_label = obj.get_action_display()
+
     return render(request, "core/audit_logs.html", {
         "page_obj": page_obj,
-        "action_choices": AuditLog.ACTION_CHOICES,
+        "action_choices": action_choices,
         "selected_action": action,
         "query": q,
         "selected_date": date_str,

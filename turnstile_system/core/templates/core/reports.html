@@ -264,7 +264,7 @@
                     <label for="report-search" class="form-label fw-semibold text-secondary small">
                         <i class="fa-solid fa-magnifying-glass me-1"></i>{{ t.search_employee }}
                     </label>
-                    <input type="text" id="report-search" name="q" class="form-control" placeholder="ID, Tabel №, F.I.O..." value="{{ query }}">
+                    <input type="text" id="report-search" name="q" class="form-control" placeholder="{{ t.search_report_ph }}" value="{{ query }}">
                 </div>
 
                 <!-- Boshlanish sanasi -->
@@ -292,7 +292,7 @@
                         <option value="">{{ t.all_departments }}</option>
                         {% for dept in departments %}
                         <option value="{{ dept.id }}" {% if selected_department == dept.id|stringformat:"s" %}selected{% endif %}>
-                            {{ dept.name }}
+                            {% if current_lang == 'ru' and dept.name_ru %}{{ dept.name_ru }}{% else %}{{ dept.name }}{% endif %}
                         </option>
                         {% endfor %}
                     </select>
@@ -335,8 +335,8 @@
         </div>
         <div class="d-flex flex-wrap gap-3 small">
             <span class="text-muted">{{ t.employees_count_label }}: <strong class="text-dark">{{ report_data|length }}</strong></span>
-            <span class="text-success">Kelgan: <strong>{{ total_present_emps }}</strong></span>
-            <span class="text-danger">Kelmagan: <strong>{{ total_absent_emps }}</strong></span>
+            <span class="text-success">{{ t.present_short_lbl }}: <strong>{{ total_present_emps }}</strong></span>
+            <span class="text-danger">{{ t.absent_short_lbl }}: <strong>{{ total_absent_emps }}</strong></span>
             <span class="text-dark">{{ t.total_hours }}: <strong class="font-monospace">{{ summary_hours }}</strong></span>
         </div>
     </div>
@@ -347,16 +347,16 @@
         <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
             <h6 class="fw-bold mb-0 text-dark">
                 {% if report_type == 'late_absent' %}
-                    <i class="fa-solid fa-triangle-exclamation text-warning me-2"></i>Kechikishlar, erta ketish va sababsiz kelmagan kunlar
+                    <i class="fa-solid fa-triangle-exclamation text-warning me-2"></i>{{ t.discipline_card_title }}
                 {% else %}
-                    <i class="fa-solid fa-calendar-day text-primary me-2"></i>Har bir kunlik kirish va chiqish vaqtlari
+                    <i class="fa-solid fa-calendar-day text-primary me-2"></i>{{ t.daily_detail_card_title }}
                 {% endif %}
             </h6>
-            <span class="badge bg-light text-dark border">Jami yozuvlar: {{ daily_rows|length }}</span>
+            <span class="badge bg-light text-dark border">{{ t.total_records_lbl }}: {{ daily_rows|length }}</span>
         </div>
         {% if daily_rows|length > 2500 %}
         <div class="alert alert-info rounded-0 mb-0 small py-2">
-            <i class="fa-solid fa-bolt me-1"></i> Katta davr ({{ daily_rows|length }} ta qator): PDF eksportda tezlik uchun birinchi <strong>2500 ta</strong> qator chiqadi; to'liq ro'yxat uchun <strong>Excel (.xlsx)</strong> tugmasidan foydalaning.
+            <i class="fa-solid fa-bolt me-1"></i> ({{ daily_rows|length }}) — {{ t.large_period_hint }}
         </div>
         {% endif %}
         <div class="table-responsive">
@@ -364,15 +364,15 @@
                 <thead class="table-light">
                     <tr>
                         <th class="text-center" style="width: 48px;">#</th>
-                        <th>Sana</th>
+                        <th>{{ t.date }}</th>
                         <th>{{ t.employees }}</th>
                         <th>{{ t.tab_number }}</th>
                         <th>{{ t.department }}</th>
-                        <th class="text-center">Kelish vaqti</th>
-                        <th class="text-center">Ketish vaqti</th>
-                        <th class="text-center">Kechikish</th>
-                        <th class="text-center">Ishlangan soat</th>
-                        <th>Holat</th>
+                        <th class="text-center">{{ t.col_arrival_time }}</th>
+                        <th class="text-center">{{ t.col_departure_time }}</th>
+                        <th class="text-center">{{ t.col_late }}</th>
+                        <th class="text-center">{{ t.col_worked_hours }}</th>
+                        <th>{{ t.col_status }}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -389,7 +389,7 @@
                             </a>
                         </td>
                         <td><span class="badge bg-light text-dark border font-monospace">{{ row.employee.tab_number }}</span></td>
-                        <td class="small text-secondary">{{ row.employee.department_name }}</td>
+                        <td class="small text-secondary">{% if current_lang == 'ru' and row.employee.department and row.employee.department.name_ru %}{{ row.employee.department.name_ru }}{% else %}{{ row.employee.department_name }}{% endif %}</td>
                         <td class="text-center font-monospace">
                             {% if row.first_entry != "—" %}
                                 <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">{{ row.first_entry }}</span>
@@ -406,7 +406,7 @@
                         </td>
                         <td class="text-center small">
                             {% if row.late_minutes %}
-                                <span class="badge bg-danger-subtle text-danger">+{{ row.late_minutes }} daq</span>
+                                <span class="badge bg-danger-subtle text-danger">+{{ row.late_minutes }} {{ t.min_short }}</span>
                             {% else %}
                                 <span class="text-muted">—</span>
                             {% endif %}
@@ -418,7 +418,7 @@
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="10" class="text-center py-5 text-muted">Tanlangan davrda yozuvlar topilmadi</td>
+                        <td colspan="10" class="text-center py-5 text-muted">{{ t.no_records_in_period }}</td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -426,13 +426,13 @@
         </div>
         {% if daily_page_obj and daily_page_obj.has_other_pages %}
         <div class="card-footer bg-white d-flex justify-content-between align-items-center no-print">
-            <small class="text-muted">Sahifa {{ daily_page_obj.number }} / {{ daily_page_obj.paginator.num_pages }} ({{ daily_rows|length }} ta qator)</small>
+            <small class="text-muted">{{ t.page_lbl }} {{ daily_page_obj.number }} / {{ daily_page_obj.paginator.num_pages }} ({{ daily_rows|length }} {{ t.rows_unit }})</small>
             <div class="btn-group btn-group-sm">
                 {% if daily_page_obj.has_previous %}
-                    <a class="btn btn-outline-secondary" href="?report_type={{ report_type }}&page={{ daily_page_obj.previous_page_number }}&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}">Oldingi</a>
+                    <a class="btn btn-outline-secondary" href="?report_type={{ report_type }}&page={{ daily_page_obj.previous_page_number }}&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}">{{ t.prev_lbl }}</a>
                 {% endif %}
                 {% if daily_page_obj.has_next %}
-                    <a class="btn btn-outline-secondary" href="?report_type={{ report_type }}&page={{ daily_page_obj.next_page_number }}&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}">Keyingi</a>
+                    <a class="btn btn-outline-secondary" href="?report_type={{ report_type }}&page={{ daily_page_obj.next_page_number }}&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}">{{ t.next_lbl }}</a>
                 {% endif %}
             </div>
         </div>
@@ -444,24 +444,24 @@
         <!-- Matritsa boshqaruv paneli va shartli belgilar -->
         <div class="card-header bg-white py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2 no-print">
             <div class="d-flex flex-wrap align-items-center gap-1 small">
-                <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">Kelgan</span>
-                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1">Kechikkan</span>
-                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1">Erta ketgan</span>
-                <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">Kelmagan</span>
-                <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">Ta'til</span>
-                <span class="badge bg-light text-secondary border px-2 py-1">Dam olish</span>
+                <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">{{ t.status_present }}</span>
+                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1">{{ t.status_late }}</span>
+                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1">{{ t.status_early_leave }}</span>
+                <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">{{ t.status_absent }}</span>
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">{{ t.leave_short_lbl }}</span>
+                <span class="badge bg-light text-secondary border px-2 py-1">{{ t.day_off_lbl }}</span>
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2">
                 <div class="input-group input-group-sm" style="width: 210px;">
                     <span class="input-group-text bg-light border-end-0 text-muted"><i class="fa-solid fa-magnifying-glass"></i></span>
-                    <input type="text" id="matrixQuickSearch" class="form-control border-start-0" placeholder="Jadvaldan tezkor qidirish...">
+                    <input type="text" id="matrixQuickSearch" class="form-control border-start-0" placeholder="{{ t.matrix_quick_search }}">
                 </div>
-                <span class="badge bg-light text-dark border" id="matrixRowCounter">{{ matrix_data.rows|length }} ta xodim</span>
-                <button type="button" class="btn btn-sm btn-outline-secondary" id="matrixCompactBtn" title="Ixcham / Qulay ko'rinish">
-                    <i class="fa-solid fa-compress me-1"></i><span>Ixcham</span>
+                <span class="badge bg-light text-dark border" id="matrixRowCounter">{{ matrix_data.rows|length }} {{ t.emps_suffix }}</span>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="matrixCompactBtn" title="{{ t.compact_tooltip }}">
+                    <i class="fa-solid fa-compress me-1"></i><span>{{ t.compact_lbl }}</span>
                 </button>
-                <button type="button" class="btn btn-sm btn-outline-primary" id="matrixFullscreenBtn" title="To'liq ekran (Esc — chiqish)">
-                    <i class="fa-solid fa-expand me-1"></i><span>To'liq ekran</span>
+                <button type="button" class="btn btn-sm btn-outline-primary" id="matrixFullscreenBtn" title="{{ t.fullscreen_tooltip }}">
+                    <i class="fa-solid fa-expand me-1"></i><span>{{ t.fullscreen_lbl }}</span>
                 </button>
             </div>
         </div>
@@ -469,13 +469,13 @@
         <div class="alert alert-warning bg-warning-subtle border-0 border-bottom rounded-0 mb-0 py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2 small no-print">
             <div>
                 <i class="fa-solid fa-calendar-week me-1 text-warning-emphasis"></i>
-                Ko'rsatilmoqda: <strong>{{ matrix_data.chunk_start|date:"d.m.Y" }} — {{ matrix_data.chunk_end|date:"d.m.Y" }}</strong>
-                <span class="text-muted ms-1">({{ matrix_data.page }} / {{ matrix_data.total_pages }}-qism, har biri 31 kungacha)</span>
+                {{ t.shown_period_lbl }}: <strong>{{ matrix_data.chunk_start|date:"d.m.Y" }} — {{ matrix_data.chunk_end|date:"d.m.Y" }}</strong>
+                <span class="text-muted ms-1">({{ matrix_data.page }} / {{ matrix_data.total_pages }} — {{ t.part_31d_hint }})</span>
             </div>
             <div class="d-flex flex-wrap align-items-center gap-1">
                 {% if matrix_data.has_prev %}
                 <a class="btn btn-sm btn-outline-dark bg-white" href="?report_type=daily_matrix&matrix_page={{ matrix_data.prev_page }}&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}">
-                    <i class="fa-solid fa-chevron-left me-1"></i>Oldingi 31 kun
+                    <i class="fa-solid fa-chevron-left me-1"></i>{{ t.prev_31_days }}
                 </a>
                 {% endif %}
                 <div class="btn-group btn-group-sm" role="group">
@@ -488,7 +488,7 @@
                 </div>
                 {% if matrix_data.has_next %}
                 <a class="btn btn-sm btn-primary" href="?report_type=daily_matrix&matrix_page={{ matrix_data.next_page }}&q={{ query|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&department={{ selected_department }}&status={{ status_filter }}">
-                    Keyingi 31 kun<i class="fa-solid fa-chevron-right ms-1"></i>
+                    {{ t.next_31_days }}<i class="fa-solid fa-chevron-right ms-1"></i>
                 </a>
                 {% endif %}
             </div>
@@ -500,20 +500,18 @@
                     <tr>
                         <th class="matrix-col-idx">#</th>
                         <th class="text-start matrix-col-name">{{ t.employees }}</th>
-                        <th style="min-width: 58px;">Tab</th>
-                        {% for d in matrix_data.days %}
-                        {% with wd=d|date:"w" %}
+                        <th style="min-width: 58px;">{{ t.tab_col_short }}</th>
+                        {% for dh in matrix_data.day_headers %}
+                        {% with wd=dh.date|date:"w" %}
                         <th class="matrix-day-cell {% if wd == '0' or wd == '6' %}matrix-th-weekend{% endif %} {% if wd == '1' and not forloop.first %}matrix-week-start{% endif %}">
-                            <div>{{ d|date:"d.m" }}</div>
-                            <div style="font-size: 0.62rem; font-weight: 500; opacity: 0.85;">
-                                {% if wd == '0' %}Ya{% elif wd == '1' %}Du{% elif wd == '2' %}Se{% elif wd == '3' %}Ch{% elif wd == '4' %}Pa{% elif wd == '5' %}Ju{% else %}Sh{% endif %}
-                            </div>
+                            <div>{{ dh.date|date:"d.m" }}</div>
+                            <div style="font-size: 0.62rem; font-weight: 500; opacity: 0.85;">{{ dh.weekday_short }}</div>
                         </th>
                         {% endwith %}
                         {% endfor %}
-                        <th class="matrix-col-sum-1">Keldi</th>
-                        <th class="matrix-col-sum-2">Kech.</th>
-                        <th class="matrix-col-sum-3">Soat</th>
+                        <th class="matrix-col-sum-1">{{ t.arrived_col_short }}</th>
+                        <th class="matrix-col-sum-2">{{ t.late_col_short }}</th>
+                        <th class="matrix-col-sum-3">{{ t.hours_col_short }}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -525,14 +523,14 @@
                                 {{ row.employee.full_name }}
                             </a>
                             {% if row.employee.department_name %}
-                            <div class="text-muted fw-normal text-truncate matrix-dept-sub" style="font-size: 0.65rem;">{{ row.employee.department_name }}</div>
+                            <div class="text-muted fw-normal text-truncate matrix-dept-sub" style="font-size: 0.65rem;">{% if current_lang == 'ru' and row.employee.department and row.employee.department.name_ru %}{{ row.employee.department.name_ru }}{% else %}{{ row.employee.department_name }}{% endif %}</div>
                             {% endif %}
                         </td>
                         <td class="text-center font-monospace text-secondary">{{ row.employee.tab_number }}</td>
                         {% for c in row.cells %}
                         {% with wd=c.date|date:"w" %}
                         <td class="text-center font-monospace matrix-day-cell {% if wd == '1' and not forloop.first %}matrix-week-start{% endif %} {% if c.css == 'present' %}bg-success-subtle text-success{% elif c.css == 'late' %}bg-warning-subtle text-dark{% elif c.css == 'early' %}bg-info-subtle text-dark{% elif c.css == 'absent' %}bg-danger-subtle text-danger{% elif c.css == 'leave' %}bg-primary-subtle text-primary{% else %}bg-light text-muted{% endif %}"
-                            title="{{ c.date|date:'d.m.Y' }} — {{ row.employee.full_name }}{% if c.first_entry_short or c.last_exit_short %} | {{ c.first_entry_short }} / {{ c.last_exit_short }}{% if c.worked_short_str %} ({{ c.worked_short_str }}){% endif %}{% if c.late_minutes %} [+{{ c.late_minutes }} daq]{% endif %}{% else %} | {{ c.short_label }}{% endif %}">
+                            title="{{ c.date|date:'d.m.Y' }} — {{ row.employee.full_name }}{% if c.first_entry_short or c.last_exit_short %} | {{ c.first_entry_short }} / {{ c.last_exit_short }}{% if c.worked_short_str %} ({{ c.worked_short_str }}){% endif %}{% if c.late_minutes %} [+{{ c.late_minutes }} {{ t.min_short }}]{% endif %}{% else %} | {{ c.short_label }}{% endif %}">
                             {% if c.first_entry_short or c.last_exit_short %}
                                 <div class="fw-bold">{{ c.first_entry_short }}</div>
                                 <div style="opacity: 0.78;">{{ c.last_exit_short }}</div>
@@ -547,7 +545,7 @@
                         <td class="text-center fw-bold font-monospace matrix-col-sum-3">{{ row.report.total_hours }}</td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="40" class="text-center text-muted py-5">Ma'lumot topilmadi</td></tr>
+                    <tr><td colspan="40" class="text-center text-muted py-5">{{ t.no_data_found }}</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
@@ -586,7 +584,7 @@
                             <span class="badge bg-light text-dark border font-monospace">{{ row.employee.tab_number }}</span>
                         </td>
                         <td>
-                            <span class="text-secondary">{{ row.employee.department_name }}</span>
+                            <span class="text-secondary">{% if current_lang == 'ru' and row.employee.department and row.employee.department.name_ru %}{{ row.employee.department.name_ru }}{% else %}{{ row.employee.department_name }}{% endif %}</span>
                         </td>
                         <td class="text-center">
                             <span class="badge bg-success-subtle text-success font-monospace">{{ row.avg_entry }}</span>
@@ -620,7 +618,7 @@
                             <div class="my-4">
                                 <i class="fa-solid fa-chart-pie fa-3x text-secondary opacity-50 mb-3 d-block"></i>
                                 <h6 class="fw-semibold text-secondary mb-1">{{ t.no_data_found }}</h6>
-                                <p class="small text-muted mb-0">Tanlangan davr va bo'lim bo'yicha hech qanday ma'lumot mavjud emas</p>
+                                <p class="small text-muted mb-0">{{ t.no_data_in_dept }}</p>
                             </div>
                         </td>
                     </tr>
@@ -630,13 +628,13 @@
         </div>
         <div class="card-footer bg-white border-top py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
             <span class="text-muted small">
-                Jami: <strong class="text-dark">{{ report_data|length }}</strong> nafar xodim hisobotda |
-                Kechikishlar: <strong class="text-danger">{{ total_late_sum }}</strong> |
-                Jami ish soati: <strong class="text-dark font-monospace">{{ summary_hours }}</strong>
+                {{ t.summary_total_lbl }}: <strong class="text-dark">{{ report_data|length }}</strong> {{ t.summary_emps_in_report }} |
+                {{ t.summary_lates }}: <strong class="text-danger">{{ total_late_sum }}</strong> |
+                {{ t.summary_total_hours }}: <strong class="text-dark font-monospace">{{ summary_hours }}</strong>
             </span>
             <div class="small d-flex gap-3">
-                <span class="text-muted"><span class="badge bg-danger bg-opacity-25 text-danger border border-danger me-1">■</span> Kelmagan kunlar &gt; 5</span>
-                <span class="text-danger fw-bold"><i class="fa-solid fa-triangle-exclamation me-1"></i> Kechikishlar &gt; 3</span>
+                <span class="text-muted"><span class="badge bg-danger bg-opacity-25 text-danger border border-danger me-1">■</span> {{ t.legend_absent_gt5 }}</span>
+                <span class="text-danger fw-bold"><i class="fa-solid fa-triangle-exclamation me-1"></i> {{ t.legend_late_gt3 }}</span>
             </div>
         </div>
     </div>
@@ -709,8 +707,8 @@ document.addEventListener('DOMContentLoaded', function () {
             });
             if (matrixCounter) {
                 matrixCounter.textContent = q
-                    ? `${visible} / ${totalCount} ta xodim`
-                    : `${totalCount} ta xodim`;
+                    ? `${visible} / ${totalCount} {{ t.emps_suffix|escapejs }}`
+                    : `${totalCount} {{ t.emps_suffix|escapejs }}`;
             }
         });
     }
@@ -720,7 +718,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const isCompact = matrixCard.classList.toggle('matrix-compact');
             this.classList.toggle('btn-secondary', isCompact);
             this.classList.toggle('btn-outline-secondary', !isCompact);
-            this.querySelector('span').textContent = isCompact ? 'Oddiy' : 'Ixcham';
+            this.querySelector('span').textContent = isCompact ? '{{ t.normal_view_lbl|escapejs }}' : '{{ t.compact_lbl|escapejs }}';
         });
     }
 
@@ -731,7 +729,7 @@ document.addEventListener('DOMContentLoaded', function () {
             fullscreenBtn.classList.toggle('btn-primary', on);
             fullscreenBtn.classList.toggle('btn-outline-primary', !on);
             fullscreenBtn.querySelector('i').className = on ? 'fa-solid fa-minimize me-1' : 'fa-solid fa-expand me-1';
-            fullscreenBtn.querySelector('span').textContent = on ? 'Chiqish' : "To'liq ekran";
+            fullscreenBtn.querySelector('span').textContent = on ? '{{ t.exit_fullscreen_lbl|escapejs }}' : "{{ t.fullscreen_lbl|escapejs }}";
         }
         fullscreenBtn.addEventListener('click', function () {
             setFullscreen(!matrixCard.classList.contains('matrix-fullscreen'));

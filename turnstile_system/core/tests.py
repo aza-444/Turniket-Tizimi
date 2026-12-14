@@ -1143,12 +1143,102 @@ class SmartControlV2FeaturesTests(TestCase):
         self.assertContains(r_emp, "Обновить фото")
         self.assertContains(r_emp, "Посещаемость за 30 дней")
 
+    def test_name_ru_crud_and_full_ru_pages(self):
+        """UZ/RU lug'at pariteti, barcha sahifalar RU tarjimasi va name_ru kiritilishi/ko'rinishi."""
+        from core.models import Department, WorkSchedule, TurnstileDevice
+        from core.translations import TRANSLATIONS
+
+        self.assertEqual(set(TRANSLATIONS["uz"].keys()), set(TRANSLATIONS["ru"].keys()))
+
+        self.client.force_login(self.admin_user)
+        # Department, WorkSchedule, TurnstileDevice with name_ru
+        r_dept = self.client.post(reverse("department_create"), {"name": "Moliya", "name_ru": "Финансы"})
+        self.assertEqual(r_dept.status_code, 302)
+        dept = Department.objects.get(name="Moliya")
+        self.assertEqual(dept.name_ru, "Финансы")
+        self.assertEqual(dept.display_name("uz"), "Moliya")
+        self.assertEqual(dept.display_name("ru"), "Финансы")
+
+        sch = WorkSchedule.objects.create(name="Kunduzgi", name_ru="Дневная смена")
+        self.assertEqual(sch.display_name("ru"), "Дневная смена")
+
+        dev = TurnstileDevice.objects.create(
+            name="Asosiy kirish",
+            name_ru="Главный вход",
+            ip_address="192.168.99.55",
+            port=80,
+            username="admin",
+            password="secret12",
+            direction="KIRISH",
+        )
+        self.assertEqual(dev.display_name("ru"), "Главный вход")
+
+        self.client.get(reverse("set_language") + "?lang=ru")
+
+        r_depts = self.client.get(reverse("department_list"))
+        self.assertContains(r_depts, "Финансы")
+        self.assertContains(r_depts, "Название на русском (необязательно)")
+
+        r_schs = self.client.get(reverse("work_schedule_list"))
+        self.assertContains(r_schs, "Дневная смена")
+
+        with patch("core.views.test_terminal_connection", return_value=(True, "Aloqa mavjud (200 OK)", {"model": "DS-K1T671M", "serialNumber": "SN-TEST-01"})):
+            r_ts = self.client.get(reverse("turnstile_device_list"))
+            self.assertContains(r_ts, "Главный вход")
+            self.assertContains(r_ts, "Пароль:")
+            self.assertContains(r_ts, "симв.")
+            self.assertContains(r_ts, "Связь установлена (200 OK)")
+            self.assertNotContains(r_ts, "Aloqa mavjud (200 OK)")
+
+        # Reports (matrix & daily_detail)
+        r_mat = self.client.get(reverse("reports") + "?report_type=daily_matrix")
+        self.assertEqual(r_mat.status_code, 200)
+        self.assertContains(r_mat, "Пришли:")
+        self.assertContains(r_mat, "Отсутствуют:")
+        self.assertContains(r_mat, "Приш.")
+        self.assertContains(r_mat, "Опозд.")
+        self.assertContains(r_mat, "Часы")
+        self.assertNotContains(r_mat, "Kelgan:")
+        self.assertNotContains(r_mat, "Kelmagan:")
+
+        r_det = self.client.get(reverse("reports") + "?report_type=daily_detail")
+        self.assertContains(r_det, "Время прихода")
+        self.assertContains(r_det, "Статус")
+        self.assertNotContains(r_det, "Kelish vaqti")
+
+        # T-13, Org, Backup, Telegram, Audit, License in RU
         r_t13 = self.client.get(reverse("timesheet_t13"))
         self.assertContains(r_t13, "Ежемесячный бухгалтерский табель Т-13")
         self.assertContains(r_t13, "ИТОГО")
+        self.assertContains(r_t13, "Штрафы / Сверхурочные")
+        self.assertContains(r_t13, "Фонд оплаты труда")
+        self.assertNotContains(r_t13, "Jarima / OT haq")
+
+        r_org = self.client.get(reverse("organization_settings"))
+        self.assertContains(r_org, "1. Основной логотип системы")
+        self.assertNotContains(r_org, "Asosiy mahsulot logotipi")
+
+        r_bak = self.client.get(reverse("backup_settings"))
+        self.assertContains(r_bak, "Место хранения и расписание копирования")
+        self.assertNotContains(r_bak, "Zaxira saqlash joyi va jadvali")
+
+        r_tg = self.client.get(reverse("telegram_settings"))
+        self.assertContains(r_tg, "Включить Telegram-уведомления")
+        self.assertNotContains(r_tg, "Telegram xabarnomalarini yoqish")
+
+        r_aud = self.client.get(reverse("audit_log_list"))
+        self.assertContains(r_aud, "Пользователь")
+        self.assertNotContains(r_aud, "Foydalanuvchi")
 
         r_lic = self.client.get(reverse("license_settings"))
         self.assertContains(r_lic, "Статус лицензии")
+        self.assertContains(r_lic, "Организация / Срок:")
+        self.assertNotContains(r_lic, "Tashkilot / Muddat:")
+
+        # Switch back to UZ and check dept shows UZ name
+        self.client.get(reverse("set_language") + "?lang=uz")
+        r_depts_uz = self.client.get(reverse("department_list"))
+        self.assertContains(r_depts_uz, "Moliya")
 
     @patch("core.hikvision_service.fetch_event_photo_from_device", return_value=b"\xff\xd8\xff\xe0MOCKJPG\xff\xd9")
     @patch("core.telegram_service._telegram_api_request", return_value=(True, {"ok": True}, ""))

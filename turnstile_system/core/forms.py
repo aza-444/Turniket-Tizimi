@@ -40,13 +40,14 @@ class WorkScheduleForm(forms.ModelForm):
     class Meta:
         model = WorkSchedule
         fields = [
-            "name", "work_start", "work_end", "lunch_start", "lunch_end",
+            "name", "name_ru", "work_start", "work_end", "lunch_start", "lunch_end",
             "late_tolerance_minutes", "early_leave_tolerance_minutes",
             "is_night_shift", "shift_pattern", "pattern_anchor_date",
             "is_default", "description",
         ]
         widgets = {
             "name": forms.TextInput(attrs={"class": "form-control", "placeholder": "Masalan: Standart smena (09:00 - 18:00)"}),
+            "name_ru": forms.TextInput(attrs={"class": "form-control", "placeholder": "Например: Стандартная смена (09:00 - 18:00)"}),
             "work_start": forms.TimeInput(attrs={"class": "form-control", "type": "time"}, format="%H:%M"),
             "work_end": forms.TimeInput(attrs={"class": "form-control", "type": "time"}, format="%H:%M"),
             "lunch_start": forms.TimeInput(attrs={"class": "form-control", "type": "time"}, format="%H:%M"),
@@ -152,11 +153,12 @@ class TurnstileDeviceForm(forms.ModelForm):
     class Meta:
         model = TurnstileDevice
         fields = [
-            "name", "ip_address", "port", "username", "password",
+            "name", "name_ru", "ip_address", "port", "username", "password",
             "direction", "door_number", "is_active",
         ]
         widgets = {
             "name": forms.TextInput(attrs={"class": "form-control", "placeholder": "Masalan: Asosiy kirish turniketi"}),
+            "name_ru": forms.TextInput(attrs={"class": "form-control", "placeholder": "Например: Главный турникет (вход)"}),
             "ip_address": forms.TextInput(attrs={"class": "form-control", "placeholder": "192.168.1.10"}),
             "port": forms.NumberInput(attrs={"class": "form-control", "placeholder": "80"}),
             "username": forms.TextInput(attrs={
@@ -191,11 +193,15 @@ class TurnstileDeviceForm(forms.ModelForm):
 class DepartmentForm(forms.ModelForm):
     class Meta:
         model = Department
-        fields = ["name"]
+        fields = ["name", "name_ru"]
         widgets = {
             "name": forms.TextInput(attrs={
                 "class": "form-control",
                 "placeholder": "Bo'lim nomini kiriting",
+            }),
+            "name_ru": forms.TextInput(attrs={
+                "class": "form-control",
+                "placeholder": "Название отдела (напр.: Бухгалтерия)",
             }),
         }
 

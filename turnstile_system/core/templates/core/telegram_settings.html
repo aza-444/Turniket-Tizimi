@@ -15,11 +15,11 @@
         <div>
             {% if tg_settings.is_enabled %}
                 <span class="badge bg-success px-3 py-2 fs-6">
-                    <i class="fa-solid fa-circle-check me-1"></i>Faol (Yoqilgan)
+                    <i class="fa-solid fa-circle-check me-1"></i>{{ t.tg_enabled_badge }}
                 </span>
             {% else %}
                 <span class="badge bg-secondary px-3 py-2 fs-6">
-                    <i class="fa-solid fa-circle-pause me-1"></i>O'chirilgan
+                    <i class="fa-solid fa-circle-pause me-1"></i>{{ t.tg_disabled_badge }}
                 </span>
             {% endif %}
         </div>
@@ -31,7 +31,7 @@
             <div class="card border-0 shadow-sm rounded-3">
                 <div class="card-header bg-white py-3 border-bottom">
                     <h5 class="card-title mb-0 fw-bold text-dark">
-                        <i class="fa-solid fa-sliders text-primary me-2"></i>Bot ulanish va xabarnoma sozlamalari
+                        <i class="fa-solid fa-sliders text-primary me-2"></i>{{ t.tg_conn_card_title }}
                     </h5>
                 </div>
                 <div class="card-body p-4">
@@ -42,9 +42,9 @@
                         <div class="form-check form-switch mb-4 p-3 rounded-3 bg-light border d-flex align-items-center justify-content-between">
                             <div>
                                 <label class="form-check-label fw-bold text-dark fs-6" for="{{ form.is_enabled.id_for_label }}">
-                                    Telegram xabarnomalarini yoqish
+                                    {{ t.tg_enable_label }}
                                 </label>
-                                <div class="small text-muted">Yoqilganda turniketga har bir kirish/chiqish Telegramga real vaqtda yuboriladi</div>
+                                <div class="small text-muted">{{ t.tg_enable_hint }}</div>
                             </div>
                             <div class="ms-3">
                                 {{ form.is_enabled }}
@@ -57,26 +57,26 @@
                                 <i class="fa-solid fa-key text-warning me-1"></i>Bot Token (@BotFather)
                             </label>
                             {{ form.bot_token }}
-                            <div class="form-text">Telegramda <strong>@BotFather</strong> orqali yaratilgan bot tokenini kiriting.</div>
+                            <div class="form-text">{{ t.tg_token_hint }}</div>
                         </div>
 
                         <!-- Chat IDs -->
                         <div class="mb-3">
                             <div class="d-flex justify-content-between align-items-center mb-1">
                                 <label for="{{ form.chat_ids.id_for_label }}" class="form-label fw-semibold mb-0">
-                                    <i class="fa-solid fa-users text-primary me-1"></i>Chat ID / Guruh ID lar
+                                    <i class="fa-solid fa-users text-primary me-1"></i>{{ t.tg_chat_ids_label }}
                                 </label>
                                 <button type="button" class="btn btn-sm btn-outline-info" id="discoverChatsBtn">
-                                    <i class="fa-solid fa-magnifying-glass me-1"></i>Chat ID larni aniqlash
+                                    <i class="fa-solid fa-magnifying-glass me-1"></i>{{ t.tg_discover_btn }}
                                 </button>
                             </div>
                             {{ form.chat_ids }}
-                            <div class="form-text">Bir nechta foydalanuvchi yoki guruh ID larini vergul bilan ajrating (masalan: <code>-1001234567890, 987654321</code>).</div>
+                            <div class="form-text">{{ t.tg_chat_ids_hint }}</div>
 
                             <!-- Aniqlangan chatlar natijasi -->
                             <div id="discoveredChatsBox" class="mt-2 d-none">
                                 <div class="alert alert-info py-2 px-3 small mb-0">
-                                    <div class="fw-bold mb-1">Topilgan chatlar (qo'shish uchun ustiga bosing):</div>
+                                    <div class="fw-bold mb-1">{{ t.tg_found_chats }}</div>
                                     <div id="discoveredChatsList" class="d-flex flex-wrap gap-2"></div>
                                 </div>
                             </div>
@@ -85,14 +85,14 @@
                         <!-- Tekshirish oralig'i -->
                         <div class="mb-4">
                             <label for="{{ form.sync_interval_seconds.id_for_label }}" class="form-label fw-semibold">
-                                <i class="fa-solid fa-gauge-high text-success me-1"></i>Turniketni tekshirish oralig'i (soniya)
+                                <i class="fa-solid fa-gauge-high text-success me-1"></i>{{ t.tg_interval_label }}
                             </label>
                             <div class="row align-items-center">
                                 <div class="col-6 col-sm-4">
                                     {{ form.sync_interval_seconds }}
                                 </div>
                                 <div class="col-12 col-sm-8 small text-muted mt-1 mt-sm-0">
-                                    Tavsiya etiladi: <strong>10–15 soniya</strong> (5 dan 300 soniyagacha).
+                                    {{ t.tg_interval_hint }}
                                 </div>
                             </div>
                         </div>
@@ -101,14 +101,14 @@
 
                         <!-- Xabar filtrlari -->
                         <h6 class="fw-bold text-dark mb-3">
-                            <i class="fa-solid fa-bell text-primary me-1"></i>Qaysi hodisalar yuborilsin?
+                            <i class="fa-solid fa-bell text-primary me-1"></i>{{ t.tg_events_title }}
                         </h6>
                         <div class="row g-3 mb-4">
                             <div class="col-12 col-md-6">
                                 <div class="form-check">
                                     {{ form.notify_entry }}
                                     <label class="form-check-label" for="{{ form.notify_entry.id_for_label }}">
-                                        🟢 Kirish (KIRISH) xabarlarini yuborish
+                                        🟢 {{ t.tg_notify_entry }}
                                     </label>
                                 </div>
                             </div>
@@ -116,7 +116,7 @@
                                 <div class="form-check">
                                     {{ form.notify_exit }}
                                     <label class="form-check-label" for="{{ form.notify_exit.id_for_label }}">
-                                        🔴 Chiqish (CHIQISH) xabarlarini yuborish
+                                        🔴 {{ t.tg_notify_exit }}
                                     </label>
                                 </div>
                             </div>
@@ -124,7 +124,7 @@
                                 <div class="form-check">
                                     {{ form.notify_late_only }}
                                     <label class="form-check-label" for="{{ form.notify_late_only.id_for_label }}">
-                                        ⏰ Faqat kechikib kelganlarni yuborish
+                                        ⏰ {{ t.tg_notify_late }}
                                     </label>
                                 </div>
                             </div>
@@ -132,7 +132,7 @@
                                 <div class="form-check">
                                     {{ form.notify_manual }}
                                     <label class="form-check-label" for="{{ form.notify_manual.id_for_label }}">
-                                        ✋ Qo'lda kiritilgan yozuvlarni ham yuborish
+                                        ✋ {{ t.tg_notify_manual }}
                                     </label>
                                 </div>
                             </div>
@@ -140,7 +140,7 @@
                                 <div class="form-check">
                                     {{ form.include_department }}
                                     <label class="form-check-label" for="{{ form.include_department.id_for_label }}">
-                                        🏢 Xabarda bo'lim va lavozimni ko'rsatish
+                                        🏢 {{ t.tg_inc_dept }}
                                     </label>
                                 </div>
                             </div>
@@ -148,7 +148,7 @@
                                 <div class="form-check">
                                     {{ form.include_device }}
                                     <label class="form-check-label" for="{{ form.include_device.id_for_label }}">
-                                        🚪 Xabarda turniket nomini ko'rsatish
+                                        🚪 {{ t.tg_inc_dev }}
                                     </label>
                                 </div>
                             </div>
@@ -156,7 +156,7 @@
                                 <div class="form-check">
                                     {{ form.send_photo }}
                                     <label class="form-check-label" for="{{ form.send_photo.id_for_label }}">
-                                        📸 Xodim rasmini ham yuborish (Turniket kamerasi / profil)
+                                        📸 {{ t.tg_send_photo }}
                                     </label>
                                 </div>
                             </div>
@@ -174,7 +174,7 @@
 
                         <!-- Avtomatik Kunlik va Oylik Hisobotlar -->
                         <h6 class="fw-bold text-dark mb-3">
-                            <i class="fa-solid fa-calendar-days text-success me-1"></i>Avtomatik Kunlik va Oylik Telegram Hisobotlari
+                            <i class="fa-solid fa-calendar-days text-success me-1"></i>{{ t.tg_auto_reports_title }}
                         </h6>
                         <div class="row g-3 mb-4">
                             <div class="col-md-6">
@@ -182,10 +182,10 @@
                                     <div class="form-check form-switch mb-2">
                                         {{ form.daily_report_enabled }}
                                         <label class="form-check-label fw-semibold" for="{{ form.daily_report_enabled.id_for_label }}">
-                                            Kunlik avtomatik hisobot
+                                            {{ t.tg_daily_report }}
                                         </label>
                                     </div>
-                                    <label class="small text-muted">Yuborish vaqti:</label>
+                                    <label class="small text-muted">{{ t.tg_send_time }}</label>
                                     {{ form.daily_report_time }}
                                 </div>
                             </div>
@@ -194,10 +194,10 @@
                                     <div class="form-check form-switch mb-2">
                                         {{ form.monthly_report_enabled }}
                                         <label class="form-check-label fw-semibold" for="{{ form.monthly_report_enabled.id_for_label }}">
-                                            Oylik avtomatik hisobot (Excel)
+                                            {{ t.tg_monthly_report }}
                                         </label>
                                     </div>
-                                    <label class="small text-muted">Har oyning qaysi kunida (1–28):</label>
+                                    <label class="small text-muted">{{ t.tg_monthly_day }}</label>
                                     {{ form.monthly_report_day }}
                                 </div>
                             </div>
@@ -219,32 +219,32 @@
             <div class="card border-0 shadow-sm rounded-3 mb-4">
                 <div class="card-header bg-white py-3 border-bottom">
                     <h6 class="card-title mb-0 fw-bold text-dark">
-                        <i class="fa-solid fa-paper-plane text-success me-2"></i>Ulanishni tekshirish
+                        <i class="fa-solid fa-paper-plane text-success me-2"></i>{{ t.tg_test_card_title }}
                     </h6>
                 </div>
                 <div class="card-body p-4">
                     <p class="small text-muted mb-3">
-                        Sozlamalarni saqlaganingizdan so'ng bot ishlayotganini tekshirish uchun sinov xabarini yuboring.
+                        {{ t.tg_test_hint }}
                     </p>
                     <form method="post" action="{% url 'telegram_test' %}" id="tgTestForm">
                         {% csrf_token %}
                         <input type="hidden" name="bot_token" id="testBotToken">
                         <input type="hidden" name="chat_ids" id="testChatIds">
                         <button type="submit" class="btn btn-success w-100 shadow-sm mb-2">
-                            <i class="fa-solid fa-paper-plane me-1"></i>Test xabar yuborish
+                            <i class="fa-solid fa-paper-plane me-1"></i>{{ t.tg_test_btn }}
                         </button>
                     </form>
                     <div class="d-grid gap-2 mt-2">
                         <form method="post" action="{% url 'telegram_send_daily_report' %}">
                             {% csrf_token %}
                             <button type="submit" class="btn btn-outline-primary btn-sm w-100">
-                                <i class="fa-solid fa-chart-pie me-1"></i>Bugungi hisobotni hozir yuborish
+                                <i class="fa-solid fa-chart-pie me-1"></i>{{ t.tg_send_daily_btn }}
                             </button>
                         </form>
                         <form method="post" action="{% url 'telegram_send_monthly_report' %}">
                             {% csrf_token %}
                             <button type="submit" class="btn btn-outline-success btn-sm w-100">
-                                <i class="fa-solid fa-file-excel me-1"></i>Oylik Excel hisobotni hozir yuborish
+                                <i class="fa-solid fa-file-excel me-1"></i>{{ t.tg_send_monthly_btn }}
                             </button>
                         </form>
                     </div>
@@ -255,27 +255,27 @@
             <div class="card border-0 shadow-sm rounded-3 mb-4">
                 <div class="card-header bg-white py-3 border-bottom">
                     <h6 class="card-title mb-0 fw-bold text-dark">
-                        <i class="fa-solid fa-chart-line text-primary me-2"></i>Bot holati
+                        <i class="fa-solid fa-chart-line text-primary me-2"></i>{{ t.tg_bot_status_title }}
                     </h6>
                 </div>
                 <div class="card-body p-4">
                     <ul class="list-group list-group-flush small">
                         <li class="list-group-item px-0 d-flex justify-content-between">
-                            <span class="text-muted">Ulangan chatlar:</span>
-                            <strong class="text-dark">{{ chat_id_list|length }} ta</strong>
+                            <span class="text-muted">{{ t.tg_connected_chats }}</span>
+                            <strong class="text-dark">{{ chat_id_list|length }} {{ t.tg_unit_ta }}</strong>
                         </li>
                         <li class="list-group-item px-0 d-flex justify-content-between">
-                            <span class="text-muted">Jami yuborilgan:</span>
-                            <strong class="text-primary">{{ tg_settings.total_sent }} ta xabar</strong>
+                            <span class="text-muted">{{ t.tg_total_sent }}</span>
+                            <strong class="text-primary">{{ tg_settings.total_sent }} {{ t.tg_unit_msg }}</strong>
                         </li>
                         <li class="list-group-item px-0 d-flex justify-content-between">
-                            <span class="text-muted">Oxirgi yuborish:</span>
+                            <span class="text-muted">{{ t.tg_last_sent }}</span>
                             <strong class="text-dark">{{ tg_settings.last_sent_at|date:"d.m.Y H:i:s"|default:"—" }}</strong>
                         </li>
                     </ul>
                     {% if tg_settings.last_error %}
                     <div class="alert alert-danger small mt-3 mb-0 py-2">
-                        <strong>Oxirgi xatolik:</strong> {{ tg_settings.last_error }}
+                        <strong>{{ t.tg_last_error }}</strong> {{ tg_settings.last_error }}
                     </div>
                     {% endif %}
                 </div>
@@ -285,17 +285,17 @@
             <div class="card border-0 shadow-sm rounded-3">
                 <div class="card-header bg-white py-3 border-bottom">
                     <h6 class="card-title mb-0 fw-bold text-dark">
-                        <i class="fa-regular fa-message text-info me-2"></i>Telegram xabar namunasi
+                        <i class="fa-regular fa-message text-info me-2"></i>{{ t.tg_sample_title }}
                     </h6>
                 </div>
                 <div class="card-body p-3">
                     <div class="p-3 rounded-3 bg-light border small" style="line-height: 1.6;">
-                        <div>🟢 <strong>KIRISH</strong></div>
-                        <div class="mt-2">👤 <strong>Xodim:</strong> Abdurashid Abduqayumov</div>
-                        <div>🆔 <strong>Tabel №:</strong> <code>16</code></div>
-                        <div>🏢 <strong>Bo'lim:</strong> Umumiy bo'lim</div>
-                        <div>🚪 <strong>Turniket:</strong> Kirish Terminali (DS-K1T671M)</div>
-                        <div>🕒 <strong>Vaqt:</strong> <code>{% now "d.m.Y H:i:s" %}</code></div>
+                        <div>🟢 <strong>{{ t.tg_sample_entry }}</strong></div>
+                        <div class="mt-2">👤 <strong>{{ t.tg_sample_emp }}</strong> Abdurashid Abduqayumov</div>
+                        <div>🆔 <strong>{{ t.tg_sample_tab }}</strong> <code>16</code></div>
+                        <div>🏢 <strong>{{ t.tg_sample_dept }}</strong> {{ t.all_departments }}</div>
+                        <div>🚪 <strong>{{ t.tg_sample_dev }}</strong> DS-K1T671M</div>
+                        <div>🕒 <strong>{{ t.tg_sample_time }}</strong> <code>{% now "d.m.Y H:i:s" %}</code></div>
                     </div>
                 </div>
             </div>
@@ -327,11 +327,11 @@ document.addEventListener('DOMContentLoaded', function () {
         discoverBtn.addEventListener('click', async function () {
             const token = tokenInput ? tokenInput.value.trim() : '';
             if (!token) {
-                alert("Avval Bot Tokenni kiriting!");
+                alert("{{ t.tg_js_enter_token|escapejs }}");
                 return;
             }
             discoverBtn.disabled = true;
-            discoverBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i>Qidirilmoqda...';
+            discoverBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i>{{ t.tg_js_searching|escapejs }}';
             try {
                 const formData = new FormData();
                 formData.append('bot_token', token);
@@ -346,7 +346,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (!data.success) {
                     discoveredList.innerHTML = `<span class="text-danger">${data.error}</span>`;
                 } else if (!data.chats || data.chats.length === 0) {
-                    discoveredList.innerHTML = '<span class="text-muted">Chat topilmadi. Avval Telegramda botga /start yuboring yoki botni guruhga qo\'shib biror xabar yozing, so\'ng qayta bosing.</span>';
+                    discoveredList.innerHTML = '<span class="text-muted">{{ t.tg_js_no_chats|escapejs }}</span>';
                 } else {
                     data.chats.forEach(c => {
                         const btn = document.createElement('button');
@@ -369,7 +369,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 discoveredList.innerHTML = `<span class="text-danger">Xatolik: ${err}</span>`;
             } finally {
                 discoverBtn.disabled = false;
-                discoverBtn.innerHTML = '<i class="fa-solid fa-magnifying-glass me-1"></i>Chat ID larni aniqlash';
+                discoverBtn.innerHTML = '<i class="fa-solid fa-magnifying-glass me-1"></i>{{ t.tg_discover_btn|escapejs }}';
             }
         });
     }

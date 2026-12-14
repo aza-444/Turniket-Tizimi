@@ -763,6 +763,7 @@ def build_monthly_timesheet_t13(
 
 
 _WEEKDAY_SHORT_UZ = ["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"]
+_WEEKDAY_SHORT_RU = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
 
 
 def build_daily_detail_report(
@@ -774,6 +775,7 @@ def build_daily_detail_report(
     leaves_map: Optional[Dict[int, Set[date]]] = None,
     status_filter: str = "",
     discipline_only: bool = False,
+    lang: str = "uz",
 ) -> List[Dict]:
     """
     Tanlangan sana oralig'i bo'yicha har bir xodimning HAR BIR KUNLIK
@@ -806,6 +808,8 @@ def build_daily_detail_report(
 
     num_days = (effective_end - start_date).days + 1
     days = [start_date + timedelta(days=i) for i in range(num_days)]
+    is_ru = (lang == "ru")
+    wd_names = _WEEKDAY_SHORT_RU if is_ru else _WEEKDAY_SHORT_UZ
 
     rows: List[Dict] = []
     for emp in sorted(emp_list, key=lambda e: (e.full_name or "").lower()):
@@ -822,28 +826,40 @@ def build_daily_detail_report(
                 metrics = _compute_daily_metrics_from_logs(emp, d, day_logs)
                 if metrics["is_late"] and metrics["early_leave"]:
                     status_code = "late"
-                    status_label = f"Kechikish (+{metrics['late_minutes']}d) / Erta (-{metrics['early_leave_minutes']}d)"
+                    status_label = (
+                        f"Опоздание (+{metrics['late_minutes']}м) / Уход (-{metrics['early_leave_minutes']}м)"
+                        if is_ru
+                        else f"Kechikish (+{metrics['late_minutes']}d) / Erta (-{metrics['early_leave_minutes']}d)"
+                    )
                     badge_css = "warning"
                 elif metrics["is_late"]:
                     status_code = "late"
-                    status_label = f"Kechikish (+{metrics['late_minutes']} daq)"
+                    status_label = (
+                        f"Опоздание (+{metrics['late_minutes']} мин)"
+                        if is_ru
+                        else f"Kechikish (+{metrics['late_minutes']} daq)"
+                    )
                     badge_css = "warning"
                 elif metrics["early_leave"]:
                     status_code = "early_leave"
-                    status_label = f"Erta ketish (-{metrics['early_leave_minutes']} daq)"
+                    status_label = (
+                        f"Ранний уход (-{metrics['early_leave_minutes']} мин)"
+                        if is_ru
+                        else f"Erta ketish (-{metrics['early_leave_minutes']} daq)"
+                    )
                     badge_css = "info"
                 elif is_off:
                     status_code = "off_worked"
-                    status_label = "Dam olishda ishlagan"
+                    status_label = "Работа в выходной" if is_ru else "Dam olishda ishlagan"
                     badge_css = "primary"
                 else:
                     status_code = "present"
-                    status_label = "Kelgan (Vaqtida)"
+                    status_label = "Пришёл (Вовремя)" if is_ru else "Kelgan (Vaqtida)"
                     badge_css = "success"
 
                 row = {
                     "date": d,
-                    "weekday_short": _WEEKDAY_SHORT_UZ[d.weekday()],
+                    "weekday_short": wd_names[d.weekday()],
                     "employee": emp,
                     "was_present": True,
                     "first_entry": metrics["first_entry"],
@@ -863,7 +879,7 @@ def build_daily_detail_report(
             elif d in emp_leaves:
                 row = {
                     "date": d,
-                    "weekday_short": _WEEKDAY_SHORT_UZ[d.weekday()],
+                    "weekday_short": wd_names[d.weekday()],
                     "employee": emp,
                     "was_present": False,
                     "first_entry": "—",
@@ -876,7 +892,7 @@ def build_daily_detail_report(
                     "worked_seconds": 0,
                     "worked_short_str": "0:00",
                     "status_code": "leave",
-                    "status_label": "Sababli / Ta'til",
+                    "status_label": "Уваж. / Отпуск" if is_ru else "Sababli / Ta'til",
                     "badge_css": "info",
                     "schedule_str": schedule_str,
                 }
@@ -885,7 +901,7 @@ def build_daily_detail_report(
             else:
                 row = {
                     "date": d,
-                    "weekday_short": _WEEKDAY_SHORT_UZ[d.weekday()],
+                    "weekday_short": wd_names[d.weekday()],
                     "employee": emp,
                     "was_present": False,
                     "first_entry": "—",
@@ -898,7 +914,7 @@ def build_daily_detail_report(
                     "worked_seconds": 0,
                     "worked_short_str": "0:00",
                     "status_code": "absent",
-                    "status_label": "Kelmagan",
+                    "status_label": "Не пришёл" if is_ru else "Kelmagan",
                     "badge_css": "danger",
                     "schedule_str": schedule_str,
                 }
@@ -930,6 +946,7 @@ def build_daily_matrix_report(
     status_filter: str = "",
     max_days: int = 31,
     page: int = 1,
+    lang: str = "uz",
 ) -> Dict:
     """
     Gorizontal kunlik matritsa: har bir xodim qatorida tanlangan davrdagi
@@ -939,9 +956,12 @@ def build_daily_matrix_report(
     today = timezone.localtime(timezone.now()).date()
     effective_end = min(end_date, today)
     emp_list = list(employees)
+    is_ru = (lang == "ru")
+    wd_names = _WEEKDAY_SHORT_RU if is_ru else _WEEKDAY_SHORT_UZ
     if effective_end < start_date:
         return {
             "days": [],
+            "day_headers": [],
             "truncated": False,
             "rows": [],
             "page": 1,
@@ -1046,7 +1066,7 @@ def build_daily_matrix_report(
                     "is_late": False,
                     "late_minutes": 0,
                     "status_code": "leave",
-                    "short_label": "Ta'til",
+                    "short_label": "Отпуск" if is_ru else "Ta'til",
                     "css": "leave",
                 })
             elif is_off:
@@ -1058,7 +1078,7 @@ def build_daily_matrix_report(
                     "is_late": False,
                     "late_minutes": 0,
                     "status_code": "off",
-                    "short_label": "Dam",
+                    "short_label": "Вых" if is_ru else "Dam",
                     "css": "off",
                 })
             else:
@@ -1070,7 +1090,7 @@ def build_daily_matrix_report(
                     "is_late": False,
                     "late_minutes": 0,
                     "status_code": "absent",
-                    "short_label": "Kelmadi",
+                    "short_label": "Не пришёл" if is_ru else "Kelmadi",
                     "css": "absent",
                 })
 
@@ -1080,8 +1100,10 @@ def build_daily_matrix_report(
             "cells": cells,
         })
 
+    day_headers = [{"date": d, "weekday_short": wd_names[d.weekday()]} for d in days]
     return {
         "days": days,
+        "day_headers": day_headers,
         "truncated": truncated,
         "rows": rows,
         "page": current_page,

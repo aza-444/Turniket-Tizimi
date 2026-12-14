@@ -85,6 +85,7 @@ def build_pyinstaller_exe():
         "core.migrations.0010_licensesettings_employee_base_salary_and_more",
         "core.migrations.0011_telegrambotsettings_notify_unknown_persons_and_more",
         "core.migrations.0012_licensesettings_last_seen_at",
+        "core.migrations.0013_department_name_ru_turnstiledevice_name_ru_and_more",
         "openpyxl",
         "openpyxl.drawing.image",
         "PIL",

@@ -50,14 +50,14 @@
         <div class="card border-0 shadow-sm h-100">
             <div class="card-body py-3">
                 <div class="small text-muted">{{ t.total_hours }}</div>
-                <div class="fs-4 fw-bold text-primary font-monospace">{{ t13.totals.worked_hours }} s</div>
+                <div class="fs-4 fw-bold text-primary font-monospace">{{ t13.totals.worked_hours }} {{ t.t13_hour_suffix }}</div>
             </div>
         </div>
     </div>
     <div class="col-6 col-md-3">
         <div class="card border-0 shadow-sm h-100">
             <div class="card-body py-3">
-                <div class="small text-muted">Jarima / OT haq</div>
+                <div class="small text-muted">{{ t.t13_penalty_ot_card }}</div>
                 <div class="fs-6 fw-bold mt-1">
                     <span class="text-danger">-{{ t13.totals.penalty_fmt }}</span> /
                     <span class="text-primary">+{{ t13.totals.overtime_pay_fmt }}</span>
@@ -68,7 +68,7 @@
     <div class="col-6 col-md-3">
         <div class="card border-0 shadow-sm h-100 bg-success bg-opacity-10">
             <div class="card-body py-3">
-                <div class="small text-success fw-semibold">{{ t.t13_totals }} (Maosh fondi)</div>
+                <div class="small text-success fw-semibold">{{ t.t13_totals }} ({{ t.t13_salary_fund }})</div>
                 <div class="fs-4 fw-bold text-success font-monospace">{{ t13.totals.net_salary_fmt }}</div>
             </div>
         </div>
@@ -100,13 +100,13 @@
                 <select name="department" class="form-select">
                     <option value="">{{ t.all_departments }}</option>
                     {% for dept in departments %}
-                        <option value="{{ dept.id }}" {% if selected_department == dept.id|stringformat:"s" %}selected{% endif %}>{{ dept.name }}</option>
+                        <option value="{{ dept.id }}" {% if selected_department == dept.id|stringformat:"s" %}selected{% endif %}>{% if current_lang == 'ru' and dept.name_ru %}{{ dept.name_ru }}{% else %}{{ dept.name }}{% endif %}</option>
                     {% endfor %}
                 </select>
             </div>
             <div class="col-12 col-md-3">
                 <label class="form-label fw-semibold small text-secondary">{{ t.t13_search_label }}</label>
-                <input type="text" name="q" class="form-control" value="{{ query }}" placeholder="F.I.O. / Tabel №...">
+                <input type="text" name="q" class="form-control" value="{{ query }}" placeholder="{{ t.search_report_ph }}">
             </div>
             <div class="col-12 col-md-2">
                 <button type="submit" class="btn btn-primary w-100">
@@ -119,12 +119,12 @@
 
 <!-- Shartli belgilar -->
 <div class="d-flex flex-wrap gap-2 mb-3 small">
-    <span class="badge bg-success-subtle text-success border px-2 py-1"><strong>Я</strong> — Ishlagan</span>
-    <span class="badge bg-warning-subtle text-warning-emphasis border px-2 py-1"><strong>Я</strong> — Kechikish</span>
-    <span class="badge bg-info-subtle text-info border px-2 py-1"><strong>РВ</strong> — Dam olishda ishlagan</span>
-    <span class="badge bg-danger-subtle text-danger border px-2 py-1"><strong>НН</strong> — Kelmagan</span>
-    <span class="badge bg-primary-subtle text-primary border px-2 py-1"><strong>ОТ/Б/К</strong> — Ta'til/Kasallik/Safar</span>
-    <span class="badge bg-light text-secondary border px-2 py-1"><strong>В</strong> — Dam olish / Bayram</span>
+    <span class="badge bg-success-subtle text-success border px-2 py-1"><strong>Я</strong> — {{ t.t13_leg_worked }}</span>
+    <span class="badge bg-warning-subtle text-warning-emphasis border px-2 py-1"><strong>Я</strong> — {{ t.t13_leg_late }}</span>
+    <span class="badge bg-info-subtle text-info border px-2 py-1"><strong>РВ</strong> — {{ t.t13_leg_off_work }}</span>
+    <span class="badge bg-danger-subtle text-danger border px-2 py-1"><strong>НН</strong> — {{ t.t13_leg_absent }}</span>
+    <span class="badge bg-primary-subtle text-primary border px-2 py-1"><strong>ОТ/Б/К</strong> — {{ t.t13_leg_leave }}</span>
+    <span class="badge bg-light text-secondary border px-2 py-1"><strong>В</strong> — {{ t.t13_leg_off }}</span>
 </div>
 
 <!-- T-13 Jadval -->
@@ -136,7 +136,7 @@
                     <tr>
                         <th>#</th>
                         <th class="text-start">{{ t.employees }}</th>
-                        <th>Tab</th>
+                        <th>{{ t.tab_col_short }}</th>
                         {% for dh in t13.day_headers %}
                             <th class="{% if dh.is_off_day %}text-warning{% endif %}">
                                 <div>{{ dh.day }}</div>
@@ -149,9 +149,9 @@
                         <th>{{ t.absent_days_count }}</th>
                         <th>{{ t.late_days_count }}</th>
                         <th>{{ t.total_hours }}</th>
-                        <th>Jarima</th>
-                        <th>OT</th>
-                        <th>Maosh</th>
+                        <th>{{ t.t13_col_penalty }}</th>
+                        <th>{{ t.t13_col_ot }}</th>
+                        <th>{{ t.t13_col_salary }}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -162,19 +162,19 @@
                             <a href="{% url 'employee_detail' pk=row.employee.id %}" class="text-decoration-none text-dark">
                                 {{ row.employee.full_name }}
                             </a>
-                            <div class="text-muted" style="font-size: 0.68rem;">{{ row.employee.department_name }}</div>
+                            <div class="text-muted" style="font-size: 0.68rem;">{% if current_lang == 'ru' and row.employee.department and row.employee.department.name_ru %}{{ row.employee.department.name_ru }}{% else %}{{ row.employee.department_name }}{% endif %}</div>
                         </td>
                         <td class="text-center font-monospace">{{ row.employee.tab_number }}</td>
                         {% for c in row.cells %}
-                            <td class="t13-day t13-{{ c.css }}" title="{{ c.date|date:'d.m.Y' }}{% if c.hours_str %} — {{ c.hours_str }} s{% endif %}{% if c.late_minutes %} (+{{ c.late_minutes }} daq){% endif %}">
+                            <td class="t13-day t13-{{ c.css }}" title="{{ c.date|date:'d.m.Y' }}{% if c.hours_str %} — {{ c.hours_str }} {{ t.t13_hour_suffix }}{% endif %}{% if c.late_minutes %} (+{{ c.late_minutes }} {{ t.min_short }}){% endif %}">
                                 <div>{{ c.code }}</div>
                                 {% if c.hours_str %}
                                     <div style="font-size: 0.64rem; opacity: 0.85;">{{ c.hours_str }}</div>
                                 {% endif %}
                             </td>
                         {% endfor %}
-                        <td class="text-center font-monospace small bg-light">{{ row.half1_days }}k / {{ row.half1_hours }}</td>
-                        <td class="text-center font-monospace small bg-light">{{ row.half2_days }}k / {{ row.half2_hours }}</td>
+                        <td class="text-center font-monospace small bg-light">{{ row.half1_days }}{{ t.t13_day_suffix }} / {{ row.half1_hours }}</td>
+                        <td class="text-center font-monospace small bg-light">{{ row.half2_days }}{{ t.t13_day_suffix }} / {{ row.half2_hours }}</td>
                         <td class="text-center fw-bold text-success">{{ row.report.work_days }}</td>
                         <td class="text-center fw-bold text-danger">{{ row.report.absent_days }}</td>
                         <td class="text-center fw-bold text-warning-emphasis">{{ row.report.late_days }}</td>
@@ -206,7 +206,7 @@
                         <td class="text-center text-success">{{ t13.totals.work_days }}</td>
                         <td class="text-center text-danger">{{ t13.totals.absent_days }}</td>
                         <td class="text-center text-warning-emphasis">{{ t13.totals.late_days }}</td>
-                        <td class="text-center font-monospace">{{ t13.totals.worked_hours }} s</td>
+                        <td class="text-center font-monospace">{{ t13.totals.worked_hours }} {{ t.t13_hour_suffix }}</td>
                         <td class="text-end font-monospace text-danger">{{ t13.totals.penalty_fmt }}</td>
                         <td class="text-end font-monospace text-primary">{{ t13.totals.overtime_pay_fmt }}</td>
                         <td class="text-end font-monospace text-success">{{ t13.totals.net_salary_fmt }}</td>
@@ -233,23 +233,23 @@
                 </div>
                 <div class="modal-body">
                     <div class="mb-3">
-                        <label class="form-label fw-semibold small">To'lov turi</label>
+                        <label class="form-label fw-semibold small">{{ t.t13_pay_type }}</label>
                         <select name="salary_type" id="salType" class="form-select">
-                            <option value="MONTHLY">Oylik maosh</option>
-                            <option value="HOURLY">Soatbay maosh</option>
+                            <option value="MONTHLY">{{ t.t13_pay_monthly }}</option>
+                            <option value="HOURLY">{{ t.t13_pay_hourly }}</option>
                         </select>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label fw-semibold small">Asosiy maosh / stavka (so'm)</label>
+                        <label class="form-label fw-semibold small">{{ t.t13_base_salary }}</label>
                         <input type="number" min="0" step="1000" name="base_salary" id="salBase" class="form-control" required>
                     </div>
                     <div class="row g-3">
                         <div class="col-6">
-                            <label class="form-label fw-semibold small">Kechikish jarimasi (so'm/daq)</label>
+                            <label class="form-label fw-semibold small">{{ t.t13_penalty_per_min }}</label>
                             <input type="number" min="0" step="100" name="late_penalty_per_min" id="salPenalty" class="form-control">
                         </div>
                         <div class="col-6">
-                            <label class="form-label fw-semibold small">Ortiqcha ish koeffitsienti</label>
+                            <label class="form-label fw-semibold small">{{ t.t13_ot_mult }}</label>
                             <input type="number" min="1" max="5" step="0.1" name="overtime_multiplier" id="salOt" class="form-control">
                         </div>
                     </div>

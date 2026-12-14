@@ -13,9 +13,9 @@
         </div>
         <div>
             {% if backup_cfg.is_enabled %}
-                <span class="badge bg-success px-3 py-2 fs-6"><i class="fa-solid fa-circle-check me-1"></i>Avto-zaxira yoqilgan</span>
+                <span class="badge bg-success px-3 py-2 fs-6"><i class="fa-solid fa-circle-check me-1"></i>{{ t.backup_enabled_badge }}</span>
             {% else %}
-                <span class="badge bg-secondary px-3 py-2 fs-6"><i class="fa-solid fa-circle-pause me-1"></i>O'chirilgan</span>
+                <span class="badge bg-secondary px-3 py-2 fs-6"><i class="fa-solid fa-circle-pause me-1"></i>{{ t.backup_disabled_badge }}</span>
             {% endif %}
         </div>
     </div>
@@ -26,7 +26,7 @@
             <div class="card border-0 shadow-sm rounded-3 mb-4">
                 <div class="card-header bg-white py-3 border-bottom">
                     <h5 class="card-title mb-0 fw-bold text-dark">
-                        <i class="fa-solid fa-folder-open text-warning me-2"></i>Zaxira saqlash joyi va jadvali
+                        <i class="fa-solid fa-folder-open text-warning me-2"></i>{{ t.backup_card_title }}
                     </h5>
                 </div>
                 <div class="card-body p-4">
@@ -36,43 +36,42 @@
                         <div class="form-check form-switch mb-4 p-3 rounded-3 bg-light border d-flex align-items-center justify-content-between">
                             <div>
                                 <label class="form-check-label fw-bold text-dark" for="{{ form.is_enabled.id_for_label }}">
-                                    Avtomatik kunlik zaxira olishni yoqish
+                                    {{ t.backup_enable_label }}
                                 </label>
-                                <div class="small text-muted">Belgilangan vaqtda baza nusxasi avtomatik yaratiladi</div>
+                                <div class="small text-muted">{{ t.backup_enable_hint }}</div>
                             </div>
                             <div class="ms-3">{{ form.is_enabled }}</div>
                         </div>
 
                         <div class="mb-3">
                             <label for="{{ form.backup_dir.id_for_label }}" class="form-label fw-semibold">
-                                <i class="fa-solid fa-folder-tree text-primary me-1"></i>Qayerga saqlansin? (Papka manzili)
+                                <i class="fa-solid fa-folder-tree text-primary me-1"></i>{{ t.backup_dir_label }}
                             </label>
                             {{ form.backup_dir }}
                             <div class="form-text">
-                                Xohlagan papkangiz manzilini yozing (masalan: <code>D:\SmartControl_Backups</code> yoki <code>C:\Users\AZA\Documents\Backups</code>).
-                                Bo'sh qoldirilsa, standart papka ishlatiladi.
+                                {{ t.backup_dir_hint }}
                             </div>
                             <div class="mt-2 small text-muted">
-                                Hozirgi faol papka: <code class="text-dark">{{ effective_dir }}</code>
+                                {{ t.backup_active_dir }} <code class="text-dark">{{ effective_dir }}</code>
                             </div>
                         </div>
 
                         <div class="row g-3 mb-3">
                             <div class="col-md-6">
-                                <label for="{{ form.backup_time.id_for_label }}" class="form-label fw-semibold">Kunlik zaxira vaqti</label>
+                                <label for="{{ form.backup_time.id_for_label }}" class="form-label fw-semibold">{{ t.backup_time_label }}</label>
                                 {{ form.backup_time }}
                             </div>
                             <div class="col-md-6">
-                                <label for="{{ form.keep_count.id_for_label }}" class="form-label fw-semibold">Nechta nusxa saqlansin?</label>
+                                <label for="{{ form.keep_count.id_for_label }}" class="form-label fw-semibold">{{ t.backup_keep_label }}</label>
                                 {{ form.keep_count }}
-                                <div class="form-text">Eng yangi N ta nusxa qolib, eskisi o'chiriladi.</div>
+                                <div class="form-text">{{ t.backup_keep_hint }}</div>
                             </div>
                         </div>
 
                         <div class="form-check mb-4">
                             {{ form.send_to_telegram }}
                             <label class="form-check-label fw-semibold" for="{{ form.send_to_telegram.id_for_label }}">
-                                <i class="fa-brands fa-telegram text-info me-1"></i>Zaxira faylini (.zip) Telegram botga ham yuborish
+                                <i class="fa-brands fa-telegram text-info me-1"></i>{{ t.backup_tg_label }}
                             </label>
                         </div>
 
@@ -89,12 +88,12 @@
             <div class="card border-0 shadow-sm rounded-3 mb-4">
                 <div class="card-header bg-white py-3 border-bottom">
                     <h6 class="card-title mb-0 fw-bold text-dark">
-                        <i class="fa-solid fa-bolt text-success me-2"></i>Tezkor zaxira olish
+                        <i class="fa-solid fa-bolt text-success me-2"></i>{{ t.backup_quick_title }}
                     </h6>
                 </div>
                 <div class="card-body p-4">
                     <p class="small text-muted mb-3">
-                        Hoziroq bazaning to'liq nusxasini ko'rsatilgan papkaga saqlash:
+                        {{ t.backup_quick_hint }}
                     </p>
                     <form method="post" action="{% url 'backup_run_now' %}" id="backupNowForm">
                         {% csrf_token %}
@@ -109,16 +108,16 @@
             <div class="card border-0 shadow-sm rounded-3">
                 <div class="card-header bg-white py-3 border-bottom">
                     <h6 class="card-title mb-0 fw-bold text-dark">
-                        <i class="fa-solid fa-circle-info text-primary me-2"></i>Oxirgi zaxira holati
+                        <i class="fa-solid fa-circle-info text-primary me-2"></i>{{ t.backup_last_title }}
                     </h6>
                 </div>
                 <div class="card-body p-4 small">
                     <div class="mb-2 d-flex justify-content-between">
-                        <span class="text-muted">Oxirgi zaxira vaqti:</span>
-                        <strong class="text-dark">{{ backup_cfg.last_backup_at|date:"d.m.Y H:i:s"|default:"Hali olinmagan" }}</strong>
+                        <span class="text-muted">{{ t.backup_last_time }}</span>
+                        <strong class="text-dark">{{ backup_cfg.last_backup_at|date:"d.m.Y H:i:s"|default:t.backup_never }}</strong>
                     </div>
                     <div class="mb-0">
-                        <span class="text-muted d-block">Oxirgi fayl manzili:</span>
+                        <span class="text-muted d-block">{{ t.backup_last_file }}</span>
                         <code class="text-dark small">{{ backup_cfg.last_backup_file|default:"—" }}</code>
                     </div>
                     {% if backup_cfg.last_error %}
@@ -135,17 +134,17 @@
                     <h6 class="card-title mb-0 fw-bold text-dark">
                         <i class="fa-solid fa-box-archive text-primary me-2"></i>{{ t.backup_saved_list }}
                     </h6>
-                    <span class="badge bg-primary rounded-pill">{{ backups|length }} ta fayl</span>
+                    <span class="badge bg-primary rounded-pill">{{ backups|length }} {{ t.backup_files_unit }}</span>
                 </div>
                 <div class="table-responsive">
                     <table class="table table-hover align-middle mb-0 small">
                         <thead class="table-light">
                             <tr>
                                 <th>#</th>
-                                <th>Fayl nomi</th>
-                                <th>Yaratilgan vaqti</th>
-                                <th>Hajmi</th>
-                                <th class="text-end">Amallar</th>
+                                <th>{{ t.backup_col_name }}</th>
+                                <th>{{ t.backup_col_created }}</th>
+                                <th>{{ t.backup_col_size }}</th>
+                                <th class="text-end">{{ t.actions }}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -157,7 +156,7 @@
                                 <td><span class="badge bg-light text-dark border">{{ b.size_kb }} KB</span></td>
                                 <td class="text-end">
                                     <a href="{% url 'backup_download' b.name %}" class="btn btn-sm btn-outline-primary py-0 px-2 me-1">
-                                        <i class="fa-solid fa-download me-1"></i>Yuklab olish
+                                        <i class="fa-solid fa-download me-1"></i>{{ t.backup_download_btn }}
                                     </a>
                                     <form method="post" action="{% url 'backup_delete' b.name %}" class="d-inline" onsubmit="return confirm('{{ t.confirm_delete }}');">
                                         {% csrf_token %}
@@ -169,7 +168,7 @@
                             </tr>
                             {% empty %}
                             <tr>
-                                <td colspan="5" class="text-center py-4 text-muted">Hali zaxira nusxasi yaratilmagan</td>
+                                <td colspan="5" class="text-center py-4 text-muted">{{ t.backup_empty_msg }}</td>
                             </tr>
                             {% endfor %}
                         </tbody>

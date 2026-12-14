@@ -26,6 +26,10 @@
                         <label class="form-label fw-semibold small text-muted">{{ t.department_name }} *</label>
                         {{ form.name }}
                     </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold small text-muted">{{ t.department_name_ru_label }}</label>
+                        {{ form.name_ru }}
+                    </div>
                     <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold shadow-sm">
                         <i class="fa-solid fa-plus me-1"></i> {{ t.save_department }}
                     </button>
@@ -60,7 +64,7 @@
                                 <td class="text-secondary fw-semibold">{{ forloop.counter }}</td>
                                 <td class="fw-bold text-dark">
                                     <i class="fa-solid fa-folder me-2 text-primary opacity-75"></i>
-                                    {{ dept.name }}
+                                    {% if current_lang == 'ru' and dept.name_ru %}{{ dept.name_ru }}{% else %}{{ dept.name }}{% endif %}
                                 </td>
                                 <td>
                                     <span class="badge bg-info bg-opacity-10 text-info fw-bold px-3 py-2 rounded-pill">
@@ -85,7 +89,7 @@
                             {% empty %}
                             <tr>
                                 <td colspan="4" class="text-center py-4 text-muted">
-                                    Hozircha bo'limlar mavjud emas
+                                    {{ t.no_departments_msg }}
                                 </td>
                             </tr>
                             {% endfor %}

@@ -9,6 +9,12 @@ class Department(models.Model):
     """Bo'lim (IT, Buxgalteriya, …)."""
 
     name = models.CharField("Bo'lim nomi", max_length=100, unique=True)
+    name_ru = models.CharField("Ruscha nomi (ixtiyoriy)", max_length=100, blank=True, default="")
+
+    def display_name(self, lang: str = "uz") -> str:
+        if lang == "ru" and self.name_ru:
+            return self.name_ru
+        return self.name
 
     class Meta:
         verbose_name = "Bo'lim"
@@ -29,6 +35,12 @@ class WorkSchedule(models.Model):
     ]
 
     name = models.CharField("Jadval nomi", max_length=100, unique=True)
+    name_ru = models.CharField("Ruscha nomi (ixtiyoriy)", max_length=100, blank=True, default="")
+
+    def display_name(self, lang: str = "uz") -> str:
+        if lang == "ru" and self.name_ru:
+            return self.name_ru
+        return self.name
     work_start = models.TimeField("Ish boshlanishi", default=dt_time(9, 0))
     work_end = models.TimeField("Ish tugashi", default=dt_time(18, 0))
     lunch_start = models.TimeField("Tushlik boshlanishi", default=dt_time(13, 0))
@@ -268,6 +280,12 @@ class TurnstileDevice(models.Model):
     ]
 
     name = models.CharField("Turniket nomi", max_length=100)
+    name_ru = models.CharField("Ruscha nomi (ixtiyoriy)", max_length=100, blank=True, default="")
+
+    def display_name(self, lang: str = "uz") -> str:
+        if lang == "ru" and self.name_ru:
+            return self.name_ru
+        return self.name
     ip_address = models.GenericIPAddressField("IP manzil", protocol="IPv4", unique=True)
     port = models.PositiveIntegerField("Port", default=80)
     username = models.CharField("Login", max_length=50, default="admin")
