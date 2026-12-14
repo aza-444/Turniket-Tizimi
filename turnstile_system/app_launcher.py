@@ -212,7 +212,7 @@ def _register_windows_uninstaller(target_exe: Path) -> Optional[str]:
         try:
             with winreg.CreateKeyEx(hive, _UNINSTALL_REG_PATH, 0, winreg.KEY_SET_VALUE) as key:
                 winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "Smart Control (Turniket Tizimi)")
-                winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "Aziz B")
+                winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "Smart Control")
                 winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, "2.0")
                 winreg.SetValueEx(key, "InstallLocation", 0, winreg.REG_SZ, str(INSTALL_DIR))
                 winreg.SetValueEx(key, "UninstallString", 0, winreg.REG_SZ, f'"{target_exe}" --uninstall')
@@ -663,7 +663,7 @@ def _run_install_gui(logger: logging.Logger, _dry_run: bool = False):
 
     root = tk.Tk()
     try:
-        root.title("Smart Control v2.0 — O'rnatish ustasi (Aziz B)")
+        root.title("Smart Control v2.0 — O'rnatish ustasi")
         win_w, win_h = 660, 560
         root.configure(bg="#f1f5f9")
         root.resizable(False, False)
@@ -733,14 +733,6 @@ def _run_install_gui(logger: logging.Logger, _dry_run: bool = False):
             bg="#0f172a",
             anchor="w",
         ).pack(fill="x")
-        tk.Label(
-            title_col,
-            text="Smart Control  •  Aziz B",
-            font=("Segoe UI", 9, "bold"),
-            fg="#38bdf8",
-            bg="#0f172a",
-            anchor="w",
-        ).pack(fill="x", pady=(2, 0))
 
         # Asosiy kontent
         body = tk.Frame(root, bg="#f1f5f9")

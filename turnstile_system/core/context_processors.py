@@ -8,7 +8,7 @@ BRAND_INFO = {
     "name": "Smart Control",
     "tagline_uz": "Aqlli Davomat va Kirish-Chiqish Nazorat Tizimi",
     "tagline_ru": "Умная система контроля доступа и учёта времени",
-    "developer": "Aziz B",
+    "developer": "",
     "telegram_handle": "",
     "telegram_url": "",
     "phone_display": "",

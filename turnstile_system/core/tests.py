@@ -371,6 +371,7 @@ class TurnstileSystemTests(TestCase):
         login_res = self.client.get(reverse("login"))
         self.assertEqual(login_res.status_code, 200)
         self.assertContains(login_res, "Smart Control")
+        self.assertNotContains(login_res, "Aziz B")
         self.assertNotContains(login_res, "@Aziz_555")
         self.assertNotContains(login_res, "+998 94 002 14 44")
         self.assertContains(login_res, "admin123")
