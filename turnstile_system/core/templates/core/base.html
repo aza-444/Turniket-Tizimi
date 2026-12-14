@@ -434,14 +434,6 @@
             {% endif %}
             <div class="mt-2 pt-2 border-top border-secondary border-opacity-25 text-white-50" style="font-size: 0.74rem;">
                 <div class="fw-semibold text-white">{{ brand.name }} &copy; {% now "Y" %} | {{ brand.developer }}</div>
-                <div class="mt-1 d-flex flex-column gap-1">
-                    <a href="{{ brand.telegram_url }}" target="_blank" rel="noopener" class="text-info text-decoration-none">
-                        <i class="fa-brands fa-telegram me-1"></i>{{ brand.telegram_handle }}
-                    </a>
-                    <a href="{{ brand.phone_href }}" class="text-white-50 text-decoration-none">
-                        <i class="fa-solid fa-phone text-success me-1"></i>{{ brand.phone_display }}
-                    </a>
-                </div>
             </div>
         </div>
     </aside>

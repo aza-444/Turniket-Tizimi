@@ -735,7 +735,7 @@ def _run_install_gui(logger: logging.Logger, _dry_run: bool = False):
         ).pack(fill="x")
         tk.Label(
             title_col,
-            text="Aziz B  •  Telegram: @Aziz_555  •  Tel: +998 94 002 14 44",
+            text="Smart Control  •  Aziz B",
             font=("Segoe UI", 9, "bold"),
             fg="#38bdf8",
             bg="#0f172a",

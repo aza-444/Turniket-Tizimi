@@ -513,7 +513,7 @@ def export_report_to_pdf(
     elements.append(Spacer(1, 6))
     elements.append(
         Paragraph(
-            f"Chop etilgan vaqt: {timezone.localtime(timezone.now()).strftime('%d.%m.%Y %H:%M:%S')} | Smart Control (@Aziz_555 | +998 94 002 14 44)",
+            f"Chop etilgan vaqt: {timezone.localtime(timezone.now()).strftime('%d.%m.%Y %H:%M:%S')} | Smart Control",
             sub_style,
         )
     )

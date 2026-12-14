@@ -9,10 +9,10 @@ BRAND_INFO = {
     "tagline_uz": "Aqlli Davomat va Kirish-Chiqish Nazorat Tizimi",
     "tagline_ru": "Умная система контроля доступа и учёта времени",
     "developer": "Aziz B",
-    "telegram_handle": "@Aziz_555",
-    "telegram_url": "https://t.me/Aziz_555",
-    "phone_display": "+998 94 002 14 44",
-    "phone_href": "tel:+998940021444",
+    "telegram_handle": "",
+    "telegram_url": "",
+    "phone_display": "",
+    "phone_href": "",
 }
 
 
