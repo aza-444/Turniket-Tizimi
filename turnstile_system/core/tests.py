@@ -1673,6 +1673,190 @@ class SmartControlV2FeaturesTests(TestCase):
             finally:
                 k32.FreeLibrary(hmod)
 
+    def test_prepare_face_jpeg_bytes_resizes_progressive_and_rgba(self):
+        """200 KB dan katta progressive JPEG va RGBA PNG baseline <= 180 KB JPEG ga aylanadi."""
+        import io
+        import os
+        import random
+        import tempfile
+        from PIL import Image
+        from core.hikvision_service import _prepare_face_jpeg_bytes
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # 1. > 200 KB progressive JPEG yaratish (shovqinli piksellar siqilmaydigan)
+            rng = random.Random(42)
+            w, h = 1000, 1200
+            raw_rgb = bytes(rng.getrandbits(8) for _ in range(w * h * 3))
+            im = Image.frombytes("RGB", (w, h), raw_rgb)
+            prog_path = os.path.join(tmpdir, "progressive.jpg")
+            im.save(prog_path, format="JPEG", quality=98, progressive=True)
+            self.assertGreater(os.path.getsize(prog_path), 200 * 1024)
+
+            prepared_jpg = _prepare_face_jpeg_bytes(prog_path)
+            self.assertLessEqual(len(prepared_jpg), 180 * 1024)
+            with Image.open(io.BytesIO(prepared_jpg)) as out_im:
+                self.assertEqual(out_im.format, "JPEG")
+                self.assertEqual(out_im.mode, "RGB")
+                self.assertFalse(out_im.info.get("progressive"))
+
+            # 2. RGBA PNG + EXIF orientatsiya
+            rgba_im = Image.new("RGBA", (900, 700), (20, 120, 220, 180))
+            png_path = os.path.join(tmpdir, "avatar.png")
+            rgba_im.save(png_path, format="PNG")
+            prepared_png = _prepare_face_jpeg_bytes(png_path)
+            self.assertLessEqual(len(prepared_png), 180 * 1024)
+            with Image.open(io.BytesIO(prepared_png)) as out_png:
+                self.assertEqual(out_png.format, "JPEG")
+                self.assertEqual(out_png.mode, "RGB")
+                self.assertFalse(out_png.info.get("progressive"))
+
+            # 3. EXIF Orientation=6 (90° burilgan) -> eni va bo'yi almashadi
+            rot_im = Image.new("RGB", (400, 200), (10, 200, 30))
+            exif = rot_im.getexif()
+            exif[274] = 6
+            exif_path = os.path.join(tmpdir, "exif_rot.jpg")
+            rot_im.save(exif_path, format="JPEG", exif=exif)
+            prepared_exif = _prepare_face_jpeg_bytes(exif_path)
+            with Image.open(io.BytesIO(prepared_exif)) as out_exif:
+                self.assertEqual(out_exif.size, (200, 400))
+
+    @patch("core.hikvision_service._isapi_request")
+    def test_push_employee_face_uses_fdsetup_put_img(self, mock_isapi):
+        """Xodim rasmi bo'lganda FDSetUp (PUT) va multipart 'img' maydoni ishlatiladi."""
+        import io
+        import tempfile
+        import requests
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from core.hikvision_service import push_employee_to_device
+
+        def _ok_resp():
+            r = requests.Response()
+            r.status_code = 200
+            r._content = b'{"statusCode": 1, "statusString": "OK", "subStatusCode": "ok"}'
+            return r
+
+        mock_isapi.side_effect = [_ok_resp(), _ok_resp(), _ok_resp()]
+        dev = TurnstileDevice.objects.create(
+            name="Kirish 1", ip_address="192.168.1.10", port=80, username="admin", password="123", is_active=True
+        )
+
+        buf = io.BytesIO()
+        Image.new("RGB", (300, 300), (50, 100, 150)).save(buf, format="JPEG")
+
+        with tempfile.TemporaryDirectory() as tmpdir, override_settings(MEDIA_ROOT=tmpdir):
+            self.emp.photo = SimpleUploadedFile("face.jpg", buf.getvalue(), content_type="image/jpeg")
+            self.emp.save()
+
+            res = push_employee_to_device(dev, self.emp)
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["user_synced"])
+            self.assertTrue(res["has_photo"])
+            self.assertTrue(res["face_synced"])
+
+            face_call = mock_isapi.call_args_list[-1]
+            self.assertEqual(face_call.args[0], "PUT")
+            self.assertIn("/ISAPI/Intelligent/FDLib/FDSetUp?format=json", face_call.args[1])
+            files_arg = face_call.kwargs["files"]
+            self.assertIn("FaceDataRecord", files_arg)
+            self.assertIn("img", files_arg)
+            self.assertNotIn("FaceImage", files_arg)
+
+    @patch("core.hikvision_service._isapi_request")
+    def test_push_employee_face_falls_back_to_delete_and_facedatarecord(self, mock_isapi):
+        """FDSetUp notSupport qaytarsa, FDSearch/Delete + POST FaceDataRecord ishlatiladi."""
+        import io
+        import tempfile
+        import requests
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from core.hikvision_service import push_employee_to_device
+
+        def _resp(status, payload):
+            r = requests.Response()
+            r.status_code = status
+            r._content = payload
+            return r
+
+        mock_isapi.side_effect = [
+            _resp(200, b'{"statusCode": 1, "statusString": "OK", "subStatusCode": "ok"}'),  # UserInfo
+            _resp(200, b'{"statusCode": 1, "statusString": "OK", "subStatusCode": "ok"}'),  # CardInfo
+            _resp(404, b'{"statusCode": 4, "subStatusCode": "notSupport"}'),                 # FDSetUp PUT
+            _resp(200, b'{"statusCode": 1, "subStatusCode": "ok"}'),                         # FDSearch/Delete
+            _resp(200, b'{"statusCode": 1, "statusString": "OK", "subStatusCode": "ok"}'),  # FaceDataRecord POST
+        ]
+        dev = TurnstileDevice.objects.create(
+            name="Eski Terminal", ip_address="192.168.1.12", port=80, username="admin", password="123", is_active=True
+        )
+
+        buf = io.BytesIO()
+        Image.new("RGB", (300, 300), (80, 90, 100)).save(buf, format="JPEG")
+
+        with tempfile.TemporaryDirectory() as tmpdir, override_settings(MEDIA_ROOT=tmpdir):
+            self.emp.photo = SimpleUploadedFile("face.jpg", buf.getvalue(), content_type="image/jpeg")
+            self.emp.save()
+
+            res = push_employee_to_device(dev, self.emp)
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["face_synced"])
+            urls = [c.args[1] for c in mock_isapi.call_args_list]
+            self.assertTrue(any("/ISAPI/Intelligent/FDLib/FDSetUp?format=json" in u for u in urls))
+            self.assertTrue(any("/ISAPI/Intelligent/FDLib/FDSearch/Delete?format=json" in u for u in urls))
+            self.assertTrue(any("/ISAPI/Intelligent/FDLib/FaceDataRecord?format=json" in u for u in urls))
+
+    @patch("core.hikvision_service._isapi_request")
+    def test_push_employee_face_failure_is_not_silent_and_shows_warning(self, mock_isapi):
+        """Yuz rasmi rad etilganda (faceDetectFail) ok=False qaytadi va UI da ogohlantirish chiqadi."""
+        import io
+        import tempfile
+        import requests
+        from PIL import Image
+        from django.contrib.messages import get_messages
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from core.hikvision_service import push_employee_to_device
+
+        def _resp(status, payload):
+            r = requests.Response()
+            r.status_code = status
+            r._content = payload
+            return r
+
+        # 1-chaqiruv (direct push_employee_to_device) va 2-chaqiruv (view POST) uchun javoblar
+        mock_isapi.side_effect = [
+            _resp(200, b'{"statusCode": 1, "subStatusCode": "ok"}'),
+            _resp(200, b'{"statusCode": 1, "subStatusCode": "ok"}'),
+            _resp(400, b'{"statusCode": 6, "subStatusCode": "faceDetectFail", "errorMsg": "No face detected"}'),
+            _resp(200, b'{"statusCode": 1, "subStatusCode": "ok"}'),
+            _resp(200, b'{"statusCode": 1, "subStatusCode": "ok"}'),
+            _resp(400, b'{"statusCode": 6, "subStatusCode": "faceDetectFail", "errorMsg": "No face detected"}'),
+        ]
+        dev = TurnstileDevice.objects.create(
+            name="Kirish 1", ip_address="192.168.1.10", port=80, username="admin", password="123", is_active=True
+        )
+
+        buf = io.BytesIO()
+        Image.new("RGB", (300, 300), (10, 10, 10)).save(buf, format="JPEG")
+
+        with tempfile.TemporaryDirectory() as tmpdir, override_settings(MEDIA_ROOT=tmpdir):
+            self.emp.photo = SimpleUploadedFile("bad_face.jpg", buf.getvalue(), content_type="image/jpeg")
+            self.emp.save()
+
+            res = push_employee_to_device(dev, self.emp)
+            self.assertFalse(res["ok"])
+            self.assertTrue(res["user_synced"])
+            self.assertFalse(res["face_synced"])
+            self.assertIn("faceDetectFail", res["face_error"])
+            self.assertIn("Yuz rasmi yuklanmadi", res["error"])
+
+            self.client.force_login(self.admin_user)
+            resp = self.client.post(reverse("employee_push_turnstiles", kwargs={"pk": self.emp.id}), follow=True)
+            msgs = [str(m) for m in get_messages(resp.wsgi_request)]
+            self.assertTrue(any("faceDetectFail" in m or "Yuz rasmi yuklanmadi" in m for m in msgs), msgs)
+
+
 
 
 

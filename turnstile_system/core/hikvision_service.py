@@ -6,6 +6,7 @@ eshikni masofadan ochish va qurilmalarni boshqarish.
 """
 
 import hashlib
+import io
 import json
 import logging
 import os
@@ -1328,6 +1329,231 @@ def start_background_auto_sync(interval_seconds: int = 60):
 # ║      IKKI TOMONLAMA SINXRONIZATSIYA (PUSH / DELETE)        ║
 # ╚═══════════════════════════════════════════════════════════╝
 
+def _prepare_face_jpeg_bytes(photo_path: str, max_bytes: int = 180 * 1024, max_dim: int = 800) -> bytes:
+    """
+    Rasmni Hikvision turniketlari talabiga moslaydi:
+    EXIF orientatsiyani to'g'rilaydi, RGB ga o'tkazadi, baseline JPEG (progressive=False)
+    va <= max_bytes (odatda 180 KB, Hikvision 200 KB limitidan past) qilib siqadi.
+    """
+    with open(photo_path, "rb") as f:
+        raw_bytes = f.read()
+
+    try:
+        from PIL import Image, ImageOps
+    except ImportError as exc:
+        if len(raw_bytes) <= 200 * 1024:
+            return raw_bytes
+        raise ValueError(f"Pillow kutubxonasi topilmadi va rasm hajmi 200 KB dan katta ({len(raw_bytes)} bayt)") from exc
+
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as opened:
+            im = ImageOps.exif_transpose(opened)
+            if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+                rgba = im.convert("RGBA")
+                bg = Image.new("RGB", rgba.size, (255, 255, 255))
+                bg.paste(rgba, mask=rgba.split()[3])
+                im = bg
+            elif im.mode != "RGB":
+                im = im.convert("RGB")
+            else:
+                im = im.copy()
+    except Exception as exc:
+        if len(raw_bytes) <= 200 * 1024:
+            return raw_bytes
+        raise ValueError(f"Rasmni ochib bo'lmadi ({exc}) va hajmi 200 KB dan katta") from exc
+
+    resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", getattr(Image, "LANCZOS", Image.BICUBIC))
+    dims = [max_dim] + [d for d in (640, 480, 360) if d < max_dim]
+    qualities = (88, 82, 75, 68, 60, 50)
+    last_buf = b""
+
+    for dim in dims:
+        work = im.copy()
+        work.thumbnail((dim, dim), resample)
+        for q in qualities:
+            out = io.BytesIO()
+            work.save(
+                out,
+                format="JPEG",
+                quality=q,
+                progressive=False,
+                optimize=True,
+                subsampling="4:2:0",
+            )
+            last_buf = out.getvalue()
+            if len(last_buf) <= max_bytes:
+                return last_buf
+
+    if last_buf and len(last_buf) <= 200 * 1024:
+        return last_buf
+    raise ValueError(f"Rasmni {max_bytes // 1024} KB gacha siqib bo'lmadi ({len(last_buf)} bayt)")
+
+
+def _check_hikvision_response(res: requests.Response) -> Tuple[bool, str, str]:
+    """
+    Hikvision ISAPI JSON/XML javobini tekshiradi.
+    Qaytaradi: (is_ok, sub_status_code, error_message).
+    """
+    if res.status_code == 401:
+        return False, "401", _format_401_message(res)
+
+    text = (res.text or "").strip()
+    status_code_val = None
+    sub_code = ""
+    status_str = ""
+    err_msg = ""
+
+    if text:
+        try:
+            data = res.json()
+            if isinstance(data, dict):
+                status_code_val = data.get("statusCode")
+                sub_code = str(data.get("subStatusCode") or "").strip()
+                status_str = str(data.get("statusString") or "").strip()
+                err_msg = str(data.get("errorMsg") or "").strip()
+        except Exception:
+            try:
+                root = ET.fromstring(text)
+                fields = {}
+                for elem in root.iter():
+                    tag = elem.tag.split("}")[-1] if "}" in elem.tag else elem.tag
+                    if elem.text:
+                        fields[tag] = elem.text.strip()
+                status_code_val = fields.get("statusCode")
+                sub_code = fields.get("subStatusCode", "")
+                status_str = fields.get("statusString", "")
+                err_msg = fields.get("errorMsg", "")
+            except Exception:
+                pass
+
+    http_ok = res.status_code in (200, 201)
+    try:
+        sc_ok = status_code_val is None or int(status_code_val) == 1
+    except (TypeError, ValueError):
+        sc_ok = True
+    sub_ok = (not sub_code) or (sub_code.lower() == "ok")
+
+    if http_ok and sc_ok and sub_ok:
+        return True, sub_code or "ok", ""
+
+    parts = [f"HTTP {res.status_code}"]
+    if sub_code:
+        parts.append(sub_code)
+    elif status_str:
+        parts.append(status_str)
+    if err_msg and err_msg.lower() != (sub_code or "").lower():
+        parts.append(err_msg)
+    elif not sub_code and not status_str and text:
+        parts.append(text[:140])
+
+    return False, sub_code, " - ".join(parts)
+
+
+_FACE_REJECT_KEYWORDS = (
+    "facedetect",
+    "noface",
+    "multiface",
+    "picsize",
+    "imagequality",
+    "facescore",
+    "lowquality",
+    "faceangle",
+    "eyesdistance",
+    "picformat",
+)
+_ENDPOINT_OR_FORMAT_KEYWORDS = (
+    "notsupport",
+    "badjson",
+    "invalidoperation",
+    "invalidformat",
+)
+
+
+def _is_true_face_rejection(sub_code: str, err_msg: str) -> bool:
+    combined = f"{sub_code} {err_msg}".lower()
+    if any(k in combined for k in _ENDPOINT_OR_FORMAT_KEYWORDS):
+        return False
+    return any(k in combined for k in _FACE_REJECT_KEYWORDS)
+
+
+def _upload_face_to_device(base: str, device: TurnstileDevice, emp_no: str, img_bytes: bytes) -> Tuple[bool, str]:
+    """
+    Xodim yuz rasmini Hikvision terminaliga yuklaydi/yangilaydi.
+    Avval zamonaviy FDSetUp (PUT, img/FaceImage), kerak bo'lsa FDSearch/Delete + FaceDataRecord (POST) ishlatadi.
+    """
+    fd_meta = json.dumps({
+        "faceLibType": "blackFD",
+        "FDID": "1",
+        "FPID": emp_no,
+    })
+
+    def _send_multipart(method: str, endpoint: str, img_field: str) -> requests.Response:
+        files = {
+            "FaceDataRecord": (None, fd_meta, "application/json"),
+            img_field: ("face.jpg", img_bytes, "image/jpeg"),
+        }
+        return _isapi_request(
+            method,
+            f"{base}{endpoint}",
+            device.username,
+            device.password,
+            files=files,
+            timeout=15,
+        )
+
+    # 1-urinish: PUT /ISAPI/Intelligent/FDLib/FDSetUp?format=json ("img")
+    res = _send_multipart("PUT", "/ISAPI/Intelligent/FDLib/FDSetUp?format=json", "img")
+    ok, sub_code, err_msg = _check_hikvision_response(res)
+    if ok:
+        return True, ""
+    if res.status_code == 401 or _is_true_face_rejection(sub_code, err_msg):
+        return False, err_msg
+
+    last_err = err_msg
+    combined = f"{sub_code} {err_msg}".lower()
+
+    # 2-urinish: FDSetUp da "FaceImage" maydon nomi bilan qayta urinish
+    if res.status_code == 400 or any(k in combined for k in ("badjson", "invaliddata", "invalidformat")):
+        res2 = _send_multipart("PUT", "/ISAPI/Intelligent/FDLib/FDSetUp?format=json", "FaceImage")
+        ok2, sub_code2, err_msg2 = _check_hikvision_response(res2)
+        if ok2:
+            return True, ""
+        if res2.status_code == 401 or _is_true_face_rejection(sub_code2, err_msg2):
+            return False, err_msg2
+        last_err = err_msg2
+
+    # 3-urinish: Eski proshivkalar uchun FDSearch/Delete + POST FaceDataRecord
+    try:
+        _isapi_request(
+            "PUT",
+            f"{base}/ISAPI/Intelligent/FDLib/FDSearch/Delete?format=json&FDID=1&faceLibType=blackFD",
+            device.username,
+            device.password,
+            json={"FPID": [{"value": emp_no}]},
+            timeout=10,
+        )
+    except Exception as del_exc:
+        logger.debug("FDSearch/Delete e'tiborsiz (%s, emp=%s): %s", device.name, emp_no, del_exc)
+
+    res3 = _send_multipart("POST", "/ISAPI/Intelligent/FDLib/FaceDataRecord?format=json", "img")
+    ok3, sub_code3, err_msg3 = _check_hikvision_response(res3)
+    if ok3:
+        return True, ""
+    if res3.status_code == 401 or _is_true_face_rejection(sub_code3, err_msg3):
+        return False, err_msg3
+    last_err = err_msg3
+
+    combined3 = f"{sub_code3} {err_msg3}".lower()
+    if res3.status_code == 400 or any(k in combined3 for k in ("badjson", "invaliddata", "invalidformat")):
+        res4 = _send_multipart("POST", "/ISAPI/Intelligent/FDLib/FaceDataRecord?format=json", "FaceImage")
+        ok4, _, err_msg4 = _check_hikvision_response(res4)
+        if ok4:
+            return True, ""
+        last_err = err_msg4
+
+    return False, last_err
+
+
 def push_employee_to_device(device: TurnstileDevice, employee: Employee) -> Dict:
     """
     Xodim ma'lumotlari, karta raqami va yuz rasmini bitta Hikvision turniketiga yuboradi (yoki yangilaydi).
@@ -1341,6 +1567,8 @@ def push_employee_to_device(device: TurnstileDevice, employee: Employee) -> Dict
         "user_synced": False,
         "card_synced": False,
         "face_synced": False,
+        "has_photo": False,
+        "face_error": "",
         "error": "",
     }
     if not emp_no:
@@ -1421,36 +1649,26 @@ def push_employee_to_device(device: TurnstileDevice, employee: Employee) -> Dict
             except Exception as card_exc:
                 logger.debug("CardInfo push e'tiborsiz (%s): %s", device.name, card_exc)
 
-        # Yuz rasmi mavjud bo'lsa FDLib/FaceDataRecord orqali yuklaymiz
+        # Yuz rasmi mavjud bo'lsa tayyorlab FDSetUp/FaceDataRecord orqali yuklaymiz
         if employee.photo:
             try:
                 photo_path = employee.photo.path
                 if photo_path and os.path.isfile(photo_path):
-                    with open(photo_path, "rb") as img_f:
-                        img_bytes = img_f.read()
-                    fd_meta = json.dumps({
-                        "faceLibType": "blackFD",
-                        "FDID": "1",
-                        "FPID": emp_no,
-                    })
-                    files = {
-                        "FaceDataRecord": (None, fd_meta, "application/json"),
-                        "FaceImage": ("face.jpg", img_bytes, "image/jpeg"),
-                    }
-                    f_res = _isapi_request(
-                        "POST",
-                        f"{base}/ISAPI/Intelligent/FDLib/FaceDataRecord?format=json",
-                        device.username,
-                        device.password,
-                        files=files,
-                        timeout=15,
-                    )
-                    if f_res.status_code in (200, 201):
-                        result["face_synced"] = True
+                    result["has_photo"] = True
+                    img_bytes = _prepare_face_jpeg_bytes(photo_path)
+                    face_ok, face_err = _upload_face_to_device(base, device, emp_no, img_bytes)
+                    result["face_synced"] = face_ok
+                    result["face_error"] = face_err
+                    if not face_ok:
+                        logger.warning("Face upload xatosi (%s, emp=%s): %s", device.name, emp_no, face_err)
             except Exception as face_exc:
-                logger.debug("FaceDataRecord push xatosi (%s): %s", device.name, face_exc)
+                result["has_photo"] = True
+                result["face_error"] = str(face_exc)
+                logger.warning("Face upload xatosi (%s, emp=%s): %s", device.name, emp_no, face_exc)
 
-        result["ok"] = result["user_synced"]
+        result["ok"] = result["user_synced"] and (not result["has_photo"] or result["face_synced"])
+        if result["user_synced"] and result["has_photo"] and not result["face_synced"]:
+            result["error"] = f"Yuz rasmi yuklanmadi: {result['face_error'] or 'noma`lum xato'}"
         return result
     except Exception as exc:
         result["error"] = str(exc)

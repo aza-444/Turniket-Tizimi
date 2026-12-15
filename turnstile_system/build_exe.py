@@ -91,6 +91,7 @@ def build_pyinstaller_exe():
         "openpyxl.drawing.image",
         "PIL",
         "PIL.Image",
+        "PIL.ImageOps",
         "PIL.PngImagePlugin",
         "PIL.JpegImagePlugin",
         "PIL.WebPImagePlugin",

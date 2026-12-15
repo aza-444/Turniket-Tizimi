@@ -319,6 +319,33 @@ def employee_list(request):
     })
 
 
+def _flash_turnstile_push_result(request, push_res, employee, is_update=False, warn_if_empty=False):
+    """Turniketlarga yuborish natijasini foydalanuvchiga aniq ko'rsatadi (yuz rasmi xatolarini yashirmaydi)."""
+    total = push_res.get("total", 0)
+    success = push_res.get("success", 0)
+    failed = push_res.get("failed", 0)
+    details = push_res.get("details") or []
+    errs = "; ".join(f"{d['device']}: {d['error']}" for d in details if d.get("error"))
+
+    if total == 0:
+        if warn_if_empty:
+            messages.warning(request, "Faol turniket qurilmalari topilmadi.")
+        return errs
+
+    if failed == 0:
+        has_photo = any(d.get("has_photo") for d in details)
+        face_ok = sum(1 for d in details if d.get("face_synced"))
+        face_note = " (yuz rasmi ham yangilandi)" if has_photo and face_ok == total else ""
+        if warn_if_empty:
+            messages.success(request, f"«{employee.full_name}» barcha {total} ta turniketga muvaffaqiyatli yuborildi{face_note}!")
+        else:
+            verb = "yangilandi" if is_update else "yuborildi"
+            messages.info(request, f"Turniketlarda {verb}: {success}/{total} ta qurilma{face_note}.")
+    else:
+        messages.warning(request, f"Turniketlarga yuborildi: {success}/{total}. Xatolar: {errs}")
+    return errs
+
+
 @hr_required
 def employee_create(request):
     """Yangi xodim qo'shish."""
@@ -329,9 +356,11 @@ def employee_create(request):
             record_audit(request, "CREATE", "Employee", emp, f"Tabel № {emp.tab_number}")
             if form.cleaned_data.get("push_to_turnstiles"):
                 push_res = push_employee_to_all_turnstiles(emp)
-                record_audit(request, "SYNC", "TurnstileSync", emp, f"Turniketlarga yuborildi: {push_res['success']}/{push_res['total']}")
-                if push_res["total"] > 0:
-                    messages.info(request, f"Turniketlarga sinxronizatsiya: {push_res['success']}/{push_res['total']} ta qurilmaga yuborildi.")
+                errs = _flash_turnstile_push_result(request, push_res, emp, is_update=False, warn_if_empty=False)
+                audit_detail = f"Turniketlarga yuborildi: {push_res['success']}/{push_res['total']}"
+                if errs:
+                    audit_detail += f" | Xatolar: {errs}"
+                record_audit(request, "SYNC", "TurnstileSync", emp, audit_detail)
             messages.success(request, "Xodim muvaffaqiyatli qo'shildi!")
             return redirect("employee_list")
     else:
@@ -355,9 +384,11 @@ def employee_edit(request, pk):
             record_audit(request, "UPDATE", "Employee", emp, f"Tabel № {emp.tab_number}")
             if form.cleaned_data.get("push_to_turnstiles"):
                 push_res = push_employee_to_all_turnstiles(emp)
-                record_audit(request, "SYNC", "TurnstileSync", emp, f"Turniketlarda yangilandi: {push_res['success']}/{push_res['total']}")
-                if push_res["total"] > 0:
-                    messages.info(request, f"Turniketlarda yangilandi: {push_res['success']}/{push_res['total']} ta qurilma.")
+                errs = _flash_turnstile_push_result(request, push_res, emp, is_update=True, warn_if_empty=False)
+                audit_detail = f"Turniketlarda yangilandi: {push_res['success']}/{push_res['total']}"
+                if errs:
+                    audit_detail += f" | Xatolar: {errs}"
+                record_audit(request, "SYNC", "TurnstileSync", emp, audit_detail)
             messages.success(request, "Xodim ma'lumotlari yangilandi!")
             return redirect("employee_detail", pk=pk)
     else:
@@ -394,20 +425,17 @@ def employee_push_turnstiles_view(request, pk):
     """Xodim profili, kartasi va yuz rasmini barcha faol turniketlarga yuborish."""
     employee = get_object_or_404(Employee, pk=pk)
     res = push_employee_to_all_turnstiles(employee)
+    errs = _flash_turnstile_push_result(request, res, employee, is_update=True, warn_if_empty=True)
+    audit_detail = f"Muvaffaqiyatli: {res['success']}/{res['total']}"
+    if errs:
+        audit_detail += f" | Xatolar: {errs}"
     record_audit(
         request,
         "SYNC",
         "EmployeeTurnstilePush",
         employee,
-        f"Muvaffaqiyatli: {res['success']}/{res['total']}",
+        audit_detail,
     )
-    if res["total"] == 0:
-        messages.warning(request, "Faol turniket qurilmalari topilmadi.")
-    elif res["failed"] == 0:
-        messages.success(request, f"«{employee.full_name}» barcha {res['total']} ta turniketga muvaffaqiyatli yuborildi!")
-    else:
-        errs = "; ".join(f"{d['device']}: {d['error']}" for d in res["details"] if d.get("error"))
-        messages.warning(request, f"Yuborildi: {res['success']}/{res['total']}. Xatolar: {errs}")
     return redirect("employee_detail", pk=pk)
 
 
@@ -2085,7 +2113,9 @@ def employee_photo_view(request, pk):
         try:
             file_path = employee.photo.path
             ctype, _ = mimetypes.guess_type(file_path)
-            return FileResponse(open(file_path, "rb"), content_type=ctype or "image/jpeg")
+            resp = FileResponse(open(file_path, "rb"), content_type=ctype or "image/jpeg")
+            resp["Cache-Control"] = "no-cache"
+            return resp
         except Exception:
             pass
 
@@ -2094,13 +2124,17 @@ def employee_photo_view(request, pk):
         if jpg_bytes:
             filename = f"emp_{employee.id}_{employee.tab_number}.jpg"
             employee.photo.save(filename, ContentFile(jpg_bytes), save=True)
-            return HttpResponse(jpg_bytes, content_type="image/jpeg")
+            resp = HttpResponse(jpg_bytes, content_type="image/jpeg")
+            resp["Cache-Control"] = "no-cache"
+            return resp
 
     if employee.photo:
         try:
             file_path = employee.photo.path
             ctype, _ = mimetypes.guess_type(file_path)
-            return FileResponse(open(file_path, "rb"), content_type=ctype or "image/jpeg")
+            resp = FileResponse(open(file_path, "rb"), content_type=ctype or "image/jpeg")
+            resp["Cache-Control"] = "no-cache"
+            return resp
         except Exception:
             pass
 
